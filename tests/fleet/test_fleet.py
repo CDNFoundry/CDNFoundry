@@ -1625,7 +1625,7 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
     assert "${" in compose_text
     # Only these optional settings may fall back to a documented default; everything else must come from the env file.
     optional_defaults = ("${CORS_ALLOWED_ORIGINS:-}", "${CONTENT_SECURITY_POLICY:-enforce}",
-                         "${EDGE_CELL_CPUS:-1}", "${EDGE_CELL_MEMORY:-512m}", "${EDGE_CACHE_MAX_SIZE:-}",
+                         "${EDGE_CELL_CPUS:-1}", "${EDGE_CELL_MEMORY:-512m}", "${EDGE_CACHE_MAX_SIZE:-}", "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", "${VECTOR_CPUS:-1.5}",
                          "${EDGE_AGENT_CPUS:-1}", "${EDGE_AGENT_MEMORY:-1g}", "${HORIZON_MEMORY:-3072m}", "${EDGE_GATEWAY_CPUS:-2}", "${EDGE_GATEWAY_MEMORY:-1g}", "${EDGE_USAGE_COUNTERS_DISABLED:-false}", "${UPLOAD_SCANNER_CPUS:-1}", "${UPLOAD_SCANNER_MEMORY:-3g}",
                          # Where the origin check worker listens. An environment file from before 2.12.0 has it empty.
                          "${EDGE_PROBE_SOCKET:-/run/probe/probe.sock}",

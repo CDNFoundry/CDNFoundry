@@ -270,6 +270,13 @@ same limits.
 | OpenResty cell (each of the eight slots) | 512 MiB (`EDGE_CELL_MEMORY`) | 1 (`EDGE_CELL_CPUS`) | 128 |
 | Edge agent | 1 GiB (`EDGE_AGENT_MEMORY`) | 1 (`EDGE_AGENT_CPUS`) | 64 |
 | Edge gateway | 1 GiB (`EDGE_GATEWAY_MEMORY`) | 2 (`EDGE_GATEWAY_CPUS`) | 128 |
+| Log pipeline (`vector`) | 512 MiB | 1.5 (`VECTOR_CPUS`), with half the normal CPU priority | 128 |
+
+Each cell worker writes at most 50 request rows a second for requests refused over a request or connection limit, or
+because the client is blocked for a while. The others are counted and have no row of their own. See
+[Which requests are kept](../guides/logs.md#which-requests-are-kept).
+
+A request line the cell cannot read, such as `CONNECT` or a broken address, answers 400 or 405 and never reaches an origin.
 
 A cell gets whole CPUs because a fractional limit pauses its single worker for the
 rest of each 100 ms scheduling period once it has used its share, which shows up as

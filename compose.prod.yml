@@ -992,6 +992,14 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 512m
+    # A request flood must not let telemetry take the CPU that serves visitors. Over the limit Vector falls behind and the
+    # log socket drops lines; the request counts come from the cells and stay exact.
+    cpus: ${VECTOR_CPUS:-1.5}
+    cpu_shares: 512
+    pids_limit: 128
+    deploy:
+      resources:
+        limits: { memory: 512m, cpus: "${VECTOR_CPUS:-1.5}", pids: 128 }
     image: timberio/vector:0.58.0-debian@sha256:1c1ea358c617ea0b23003d5af87f7a678b30f8f7096437e680380c47fc13d2d9
     profiles: [telemetry, dns, edge]
     environment:

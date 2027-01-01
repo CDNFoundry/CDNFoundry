@@ -187,7 +187,7 @@ check_peer_cache() {
     fi
 }
 syslog_access_log='^[[:space:]]*access_log syslog:server=vector:9000,'
-stdout_access_log='    access_log /dev/stdout edge_json buffer=64k flush=1s if=$cdn_log_weight;'
+stdout_access_log='    access_log /dev/stdout edge_json buffer=64k flush=1s if=$cdn_log_line;'
 case "${EDGE_ACCESS_LOG_STDOUT:-false}" in
     true|false) ;;
     *) echo 'EDGE_ACCESS_LOG_STDOUT must be true or false' >&2; exit 1 ;;

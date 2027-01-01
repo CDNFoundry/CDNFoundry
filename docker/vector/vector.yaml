@@ -6,8 +6,8 @@ sources:
     address: 0.0.0.0:9000
     mode: udp
     # Cells send a flood of lines faster than they are read for a moment; the kernel default (212 KB) then drops them.
-    # The kernel caps this at net.core.rmem_max, which Fleet raises.
-    receive_buffer_bytes: 8388608
+    # The kernel caps this at net.core.rmem_max, which Fleet raises to this value.
+    receive_buffer_bytes: 16777216
     decoding: { codec: bytes }
   edge_events:
     type: http_server

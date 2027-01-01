@@ -166,7 +166,7 @@ Never scan or delete a cache volume for a normal full purge.
 
 **Likely causes:** A flood sent log lines faster than the node's log pipeline read them, or the host's receive buffer limit is still the kernel default.
 
-**First action:** On the node, run `sysctl net.core.rmem_max`. It must be 16777216; a Fleet upgrade sets it, and the pipeline reads it when it starts. If it is already set, the pipeline had too little CPU during the flood. Traffic and usage counters are counted in the cells and are not affected. Record the interval: the lost lines cannot be recovered.
+**First action:** On the node, run `sysctl net.core.rmem_max`. It must be 16777216; a Fleet upgrade sets it, and the pipeline reads it when it starts. If it is already set, the pipeline had too little CPU during the flood: it is limited to `VECTOR_CPUS` (1.5 by default), so that it cannot take the CPU that serves visitors. Raise that only on a host with CPU to spare. Traffic and usage counters are counted in the cells and are not affected. Record the interval: the lost lines cannot be recovered.
 
 ## Loki or operational-log collector outage
 
@@ -278,7 +278,7 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **Likely causes:** The cell's loopback scoring listener is overloaded, restarting or misconfigured, or answered with something that is not a score.
 
-**First action:** Check the cell's CPU and restarts. Traffic is still inspected: each failed request is checked inline with the level's unadjusted rules, so tuning, log-only rules and scoped exclusions do not apply to it until scoring works again. Requests with bodies that cannot be read are refused, not passed.
+**First action:** Check the cell's CPU and restarts. Traffic is still inspected: the cell's inline engine checks each failed request and leaves out the rules the domain turned off, set to log only, or excluded for that address. Requests with bodies that cannot be read are refused, not passed. The second inspection costs CPU, so an overloaded cell gets slower. If its CPU is at the limit, raise `EDGE_CELL_CPUS` or add an edge host: an uncached request costs about three times the CPU with the WAF on. `EDGE_WAF_SCORE_TIMEOUT_MS` (5000 by default) sets how long a request waits for its score; raise it only when the cell has CPU to spare and still answers late.
 
 ## Upload scanner unavailable {#upload-scanner-unavailable}
 

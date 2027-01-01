@@ -4614,9 +4614,30 @@ function M.client_limit_key(address)
     return address
 end
 
+-- Refusals that need no work from the cell, so a flood can cause them far faster than a log line can be read.
+M.THINNED_REASONS = {
+    client_rate_exceeded = true, client_connections_exceeded = true, domain_rate_exceeded = true, domain_connections_exceeded = true,
+    client_temporarily_blocked = true,
+}
+M.REFUSED_LINES_PER_SECOND = 50
+M.REFUSED_SECOND, M.REFUSED_LINES = 0, 0
+
+-- Each worker writes at most REFUSED_LINES_PER_SECOND lines a second for requests over a limit. The others are counted exactly, like
+-- the requests of a domain that keeps only some raw rows, so analytics and security totals do not change; only raw rows are fewer.
+function M.thin_refusals()
+    if not M.THINNED_REASONS[ngx.var.cdn_security_reason_logged or ""] then return end
+    local now = ngx.time()
+    if now ~= M.REFUSED_SECOND then M.REFUSED_SECOND, M.REFUSED_LINES = now, 0 end
+    M.REFUSED_LINES = M.REFUSED_LINES + 1
+    if M.REFUSED_LINES <= M.REFUSED_LINES_PER_SECOND then return end
+    ngx.var.cdn_log_thinned = "1"
+    ngx.var.cdn_log_counted = "1"
+end
+
 function M.finish()
     M.usage_count()
     record_waf_outcome()
+    M.thin_refusals()
     -- After the WAF outcome, so the count carries the same decision as the log line. /healthz writes none and is not counted.
     if ngx.var.cdn_log_counted == "1" and ngx.var.uri ~= "/healthz" then
         local proof = ngx.var.cdn_telemetry_proof
