@@ -5922,7 +5922,7 @@
  },
  "minimum_severity": "HIGH",
  "result": "blocked-fixes",
- "run_at": "2026-12-31T17:20:09Z",
+ "run_at": "2027-01-01T11:28:12Z",
  "schema_version": 1,
  "security_branch": "autopatch/2.12",
  "sources": {
