@@ -314,9 +314,10 @@ OPERATIONS = {"monitoring": monitoring, "usage": usage, "packet-filter": packet_
 
 
 def main() -> int:
-    chosen = sys.argv[1:] or list(OPERATIONS)
-    if set(chosen) - set(OPERATIONS):
+    if set(sys.argv[1:]) - set(OPERATIONS):
         raise SystemExit(f"choose from: {' '.join(OPERATIONS)}")
+    # Always in this order: after `standby` the control host is the read-only one, and nothing else can be set up on it.
+    chosen = [name for name in OPERATIONS if name in (sys.argv[1:] or OPERATIONS)]
     full = dict(install.ADDRESSES)
     page = backup.control_blocks(full)
     shared = [body for hosts, reason, body in install.blocks() if len(hosts) == len(full) and not reason]
