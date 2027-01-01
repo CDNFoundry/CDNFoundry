@@ -315,14 +315,14 @@ class OpsDashboardTest extends TestCase
             ->assertSeeHtml('cdn-widget-state--compact');
     }
 
-    public function test_recovered_verification_is_history_instead_of_an_active_health_failure(): void
+    public function test_recovered_reconciliation_is_history_instead_of_an_active_health_failure(): void
     {
         $this->travelTo(now()->startOfHour()->addMinutes(30));
         Http::fake(['*' => Http::response('')]);
         $admin = User::factory()->admin()->create();
         $domain = Domain::query()->create(['name' => 'recovered.example.test', 'display_name' => 'Recovered']);
         $failure = Operation::query()->create([
-            'type' => 'domain.nameservers_verify', 'status' => 'failed',
+            'type' => 'dns.zone_reconcile', 'status' => 'failed',
             'input' => ['domain_id' => $domain->id],
             'created_at' => now()->subHours(3), 'finished_at' => now()->subHours(3)->addMinute(),
         ]);
@@ -347,11 +347,11 @@ class OpsDashboardTest extends TestCase
         $this->assertSame('degraded', $after['state']);
     }
 
-    public function test_verification_recovery_requires_later_success_for_the_same_domain(): void
+    public function test_recovery_requires_later_success_for_the_same_domain(): void
     {
         [$first, $second] = collect(['first.test', 'second.test'])->map(fn (string $name): Domain => Domain::query()->create(['name' => $name, 'display_name' => $name, 'lifecycle_state' => 'active', 'revision' => 1]))->all();
         $failure = Operation::query()->create([
-            'type' => 'domain.nameservers_verify', 'status' => 'failed', 'input' => ['domain_id' => $first->id],
+            'type' => 'dns.zone_reconcile', 'status' => 'failed', 'input' => ['domain_id' => $first->id],
             'created_at' => now()->subHours(2), 'finished_at' => now()->subHour(),
         ]);
         $recovery = Operation::query()->create([
@@ -372,7 +372,7 @@ class OpsDashboardTest extends TestCase
         $this->assertSame([$newFailure->id], Operation::query()->unresolvedFailures()->pluck('id')->all());
         $failure->update(['type' => 'dns.zone_import']);
         $this->assertSame(2, Operation::query()->unresolvedFailures()->count());
-        $failure->update(['type' => 'domain.nameservers_verify', 'input' => []]);
+        $failure->update(['type' => 'dns.zone_reconcile', 'input' => []]);
         $this->assertSame(2, Operation::query()->unresolvedFailures()->count());
     }
 

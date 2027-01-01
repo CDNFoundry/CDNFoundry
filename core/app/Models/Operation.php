@@ -15,6 +15,13 @@ class Operation extends Model
 
     protected $guarded = [];
 
+    /**
+     * What an account asked for and can retry itself, so a failure is not an operator's to resolve. Nameserver verification
+     * belongs here: it fails whenever the registrar does not name this platform, which anyone can cause by claiming a name that is
+     * not theirs.
+     */
+    private const ACCOUNT_OWNED = ['logs.export', 'investigate.lookup', 'internet.lookup', 'internet.measure', 'domain.nameservers_verify'];
+
     protected static function booted(): void
     {
         // The typed column is what authorization and uniqueness use; callers keep passing it in the input.
@@ -39,8 +46,7 @@ class Operation extends Model
      */
     public function scopeUnresolvedFailures(Builder $query): Builder
     {
-        // A log export, lookup or measurement an account asked for and that failed is that account's to retry, not an operator's to resolve.
-        return $query->where('operations.status', 'failed')->whereNotIn('operations.type', ['logs.export', 'investigate.lookup', 'internet.lookup', 'internet.measure'])->whereNull('operations.acknowledged_at')
+        return $query->where('operations.status', 'failed')->whereNotIn('operations.type', self::ACCOUNT_OWNED)->whereNull('operations.acknowledged_at')
             ->where(fn ($target) => $target->whereNull('operations.input->domain_id')->orWhereExists(fn ($domain) => $domain->selectRaw('1')
                 ->from('domains')->whereColumn('domains.id', 'operations.domain_id')->whereNull('domains.deleted_at')))
             ->whereNotExists(function ($recovered): void {
