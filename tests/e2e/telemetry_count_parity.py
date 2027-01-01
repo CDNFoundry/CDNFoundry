@@ -148,7 +148,7 @@ def main() -> None:
         settings = json.loads(run("docker", "inspect", container).stdout)[0]["NetworkSettings"]["Networks"][network]
         return settings["IPAddress" if family == "4" else "GlobalIPv6Address"]
 
-    run("docker", "network", "create", "--ipv6", "--subnet", f"172.29.{third}.0/24", "--subnet", f"fd00:cdf:{suffix[:4]}::/64", network)
+    run("docker", "network", "create", "--ipv6", "--subnet", f"172.31.{third}.0/24", "--subnet", f"fd00:cdf:{suffix[:4]}::/64", network)
     try:
         with tempfile.TemporaryDirectory(prefix="cdnf-e2e-parity-") as directory:
             tmp = pathlib.Path(directory)
