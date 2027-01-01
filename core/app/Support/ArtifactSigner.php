@@ -18,6 +18,8 @@ final class ArtifactSigner
 
     public const CONTROL_ADDRESSES_SCOPE = 'control-addresses';
 
+    public const IDENTITY_AUTHORITIES_SCOPE = 'identity-authorities';
+
     public const CRAWLER_RANGES_SCOPE = 'crawler-ranges';
 
     public const LISTED_NETWORKS_SCOPE = 'listed-networks';

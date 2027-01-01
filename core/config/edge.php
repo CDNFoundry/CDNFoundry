@@ -17,6 +17,11 @@ return [
     'identity_ca_private_key_passphrase' => env('EDGE_IDENTITY_CA_PRIVATE_KEY_PASSPHRASE', ''),
     // Edge identity certificates are renewed over mTLS at two thirds of this lifetime.
     'identity_validity_days' => max(2, min(3650, (int) env('EDGE_IDENTITY_VALIDITY_DAYS', 365))),
+    // While the authority is being replaced, the certificate file above holds the current certificate and then the next one,
+    // and this is the next one's key. "next" makes new identities come from it; see docs/operations/identity-authority.md.
+    'identity_next_ca_private_key' => env('EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY', '/run/secrets/edge-identity-next-ca.key'),
+    'identity_next_ca_private_key_passphrase' => env('EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE', ''),
+    'identity_issuer' => env('EDGE_IDENTITY_ISSUER', 'current'),
 
     // High availability (optional). Empty on a single node. NODE_NAME names this node in
     // `control_plane_state.active_node`; PEER_ADDRESSES are the other node's IP addresses, asked for

@@ -37,6 +37,7 @@ use App\Support\EdgeRejectionReasons;
 use App\Support\Internet\InternetIntelligence;
 use App\Support\Internet\MeasurementData;
 use App\Support\LongWindowRateLimits;
+use App\Support\OriginCertificateCheck;
 use App\Support\OriginHealth;
 use App\Support\OriginPolicy;
 use App\Support\PlatformSettings;
@@ -47,7 +48,6 @@ use App\Support\SecurityConfig;
 use App\Support\SharedKeyEpochs;
 use App\Support\ThreatLists\ListedNetworks;
 use App\Support\WildcardHosts;
-use App\Support\OriginCertificateCheck;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -667,6 +667,32 @@ class EdgeAgentController extends Controller
             'encoded_payload' => base64_encode($encoded), 'checksum' => $checksum, 'signature' => ArtifactSigner::sign($checksum),
             'expires_at' => $expiresAt,
             'delivery_signature' => ArtifactSigner::signDelivery(ArtifactSigner::CONTROL_ADDRESSES_SCOPE, $checksum, 0, $expiresAt),
+        ]);
+    }
+
+    /**
+     * The authorities a host accepts other hosts by, and the one that signs new identities. The checksum the agent sends is
+     * the document it has accepted, which is how the control plane knows who is ready for the next step of a replacement.
+     */
+    public function identityAuthorities(Request $request): JsonResponse
+    {
+        /** @var Edge $edge */
+        $edge = $request->attributes->get('edge');
+        $encoded = ArtifactSigner::encode(EdgeCertificateAuthority::document());
+        $checksum = hash('sha256', $encoded);
+        $known = self::knownChecksum($request);
+        if (preg_match('/^[0-9a-f]{64}$/', $known) === 1 && $edge->identity_authorities_checksum !== $known) {
+            $edge->forceFill(['identity_authorities_checksum' => $known])->saveQuietly();
+        }
+        if (hash_equals($checksum, $known)) {
+            return response()->json(['unchanged' => true, 'checksum' => $checksum]);
+        }
+        $expiresAt = now()->addMinutes(5)->timestamp;
+
+        return response()->json([
+            'encoded_payload' => base64_encode($encoded), 'checksum' => $checksum, 'signature' => ArtifactSigner::sign($checksum),
+            'expires_at' => $expiresAt,
+            'delivery_signature' => ArtifactSigner::signDelivery(ArtifactSigner::IDENTITY_AUTHORITIES_SCOPE, $checksum, 0, $expiresAt),
         ]);
     }
 
