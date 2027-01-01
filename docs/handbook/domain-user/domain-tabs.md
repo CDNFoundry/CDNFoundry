@@ -54,6 +54,9 @@ Both modes are offered only once the nameservers are verified.
 has a problem, the form stays open and names it under the switch. What each message means:
 [Verify the origin certificate](../../guides/proxy-and-origins.md#verify-the-origin-certificate).
 
+**Key exchange** of an HTTPS origin stays on **Automatic** for almost every server. What it does and when to choose
+**Classic only**: [Key exchange of an origin](../../guides/proxy-and-origins.md#origin-key-exchange).
+
 **Find origins that are not verified:** open the filter above the list and choose **Origin certificate not
 verified**. The number beside it counts the records whose origin or backup uses HTTPS without verification.
 
