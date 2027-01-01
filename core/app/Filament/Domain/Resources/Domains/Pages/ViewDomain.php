@@ -540,7 +540,7 @@ class ViewDomain extends ViewRecord
                     ->minValue($field === 'origin_retry_limit' ? 0 : 1)
                     ->maxValue(fn (Get $get): int => SecurityConfig::ceilingLimits((string) $get('profile'))[$field])
                     ->disabled(fn (Get $get): bool => $get('profile') !== SecurityConfig::MANUAL_PROFILE)->dehydrated()->required())->all(),
-            ])->fillForm(fn (): array => $this->record->security_settings ?? SecurityConfig::defaults())
+            ])->fillForm(fn (): array => SecurityConfig::settings($this->domain()))
                 ->action(function (array $data): void {
                     $settings = SecurityConfig::validateSettings($data);
                     DB::transaction(function () use ($settings): void {

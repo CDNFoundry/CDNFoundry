@@ -34,6 +34,7 @@ return [
     'profiles' => [
         'standard' => [
             'requests_per_second' => 100, 'request_burst' => 200,
+            'domain_requests_per_second' => 1000,
             'connections_per_client' => 64, 'connections_per_domain' => 512,
             'tls_handshakes_per_second' => 50, 'maximum_request_body_size' => 8388608,
             'maximum_header_size' => 32768, 'client_header_timeout' => 10,
@@ -47,6 +48,7 @@ return [
         ],
         'protected' => [
             'requests_per_second' => 50, 'request_burst' => 75,
+            'domain_requests_per_second' => 475,
             'connections_per_client' => 24, 'connections_per_domain' => 256,
             'tls_handshakes_per_second' => 20, 'maximum_request_body_size' => 4194304,
             'maximum_header_size' => 16384, 'client_header_timeout' => 7,
@@ -60,6 +62,7 @@ return [
         ],
         'quarantine' => [
             'requests_per_second' => 10, 'request_burst' => 10,
+            'domain_requests_per_second' => 90,
             'connections_per_client' => 4, 'connections_per_domain' => 48,
             'tls_handshakes_per_second' => 5, 'maximum_request_body_size' => 1048576,
             'maximum_header_size' => 8192, 'client_header_timeout' => 5,

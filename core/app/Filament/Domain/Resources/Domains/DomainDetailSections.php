@@ -252,10 +252,11 @@ class DomainDetailSections
             self::row('State', $domain->effectiveSecurityState(), 'badge'),
             self::row('Profile', ($domain->security_settings ?? SecurityConfig::defaults())['profile'], 'badge', action: self::action('securitySettings', 'Edit')),
             self::row('Limits', [
-                "{$limits['requests_per_second']} req/s",
-                "{$limits['connections_per_client']} per client",
-                "{$limits['connections_per_domain']} per domain",
-                "{$limits['origin_max_connections']} to origin",
+                "{$limits['requests_per_second']} req/s per client",
+                number_format((int) $limits['domain_requests_per_second']).' req/s per cell',
+                "{$limits['connections_per_client']} connections per client",
+                "{$limits['connections_per_domain']} connections per cell",
+                "{$limits['origin_max_connections']} connections to origin",
                 self::bytes((int) $limits['maximum_request_body_size']).' body',
             ], 'chips'),
             self::row('Firewall (WAF)', match ($domain->waf_profile) {
