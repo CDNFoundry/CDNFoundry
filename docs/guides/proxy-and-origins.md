@@ -89,7 +89,7 @@ curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/dns/records/$RECORD_ID/origin" \
 </template>
 </DocTabs>
 
-### Verify the origin's certificate
+### Verify the origin certificate
 
 With verification on, the edge connects only to a server that proves it is yours: its certificate must be valid
 today, cover the TLS server name, and come from an authority the edges trust. Without it the connection is
@@ -97,7 +97,7 @@ encrypted, but anyone who can sit between the edge and your server can pretend t
 
 **In the panel, a new HTTPS origin starts with verification on.** When you save it, one edge tests the certificate
 first. For example, you proxy `shop.example.com` to a server whose certificate is for `www.example.org`. The form
-stays open and says: *The certificate of your server is not for shop.example.com, it is for www.example.org.* No
+stays open and says: *The certificate of your server is not for shop.example.com, it is for* `www.example.org`. No
 visitor has met an error.
 
 | The form says | Do this |
@@ -127,7 +127,7 @@ notice, and the same applies to each origin of a pool:
 ```
 
 Send `verify_tls` as `true` or `false` and the notice goes away. The API does not wait for a certificate test, so
-run [Test the origin](#_2-test-the-origin) after a change. The bulk record request stores the same default and
+run [Test the origin](#test-the-origin) after a change. The bulk record request stores the same default and
 gives no notice.
 :::
 
@@ -163,7 +163,7 @@ destination before it saves, so an unsafe origin is refused at this step.
 answer with. Visitors then reach that address directly. To return to an earlier
 origin instead, see [Deploy and roll back](#deploy-and-roll-back).
 
-## 2. Test the origin
+## 2. Test the origin {#test-the-origin}
 
 <DocTabs :labels="['Domain panel', 'API']">
 <template #tab-1>

@@ -98,7 +98,7 @@ Details: [TLS and cache](tls-and-cache.md#https-serves-the-bootstrap-certificate
    expired certificate, a wrong name, and an unknown authority apart.
 
 **Fix:** correct the origin address or its TLS settings, then test again. What to do for each certificate problem:
-[Verify the origin's certificate](../guides/proxy-and-origins.md#verify-the-origin-s-certificate).
+[Verify the origin certificate](../guides/proxy-and-origins.md#verify-the-origin-certificate).
 Details: [Edge and origin](edge-and-origin.md#origin-test-fails).
 
 ## An upload is refused

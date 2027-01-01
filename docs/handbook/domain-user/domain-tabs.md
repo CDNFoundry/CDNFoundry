@@ -52,7 +52,7 @@ Both modes are offered only once the nameservers are verified.
 **Save a proxied HTTPS origin:** **Verify origin TLS** is on for a new origin. After **Create**, the form says
 *Testing the certificate of your server from an edge* and saves by itself when the test passes. If the certificate
 has a problem, the form stays open and names it under the switch. What each message means:
-[Verify the origin's certificate](../../guides/proxy-and-origins.md#verify-the-origin-s-certificate).
+[Verify the origin certificate](../../guides/proxy-and-origins.md#verify-the-origin-certificate).
 
 **Find origins that are not verified:** open the filter above the list and choose **Origin certificate not
 verified**. The number beside it counts the records whose origin or backup uses HTTPS without verification.

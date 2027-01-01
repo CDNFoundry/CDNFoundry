@@ -22,7 +22,7 @@ single source of truth; `make version-check` enforces it.
 
 - **New origins in the panel verify the certificate.** The form tests it from an edge before it saves and explains an expired, wrong or
   untrusted certificate. Saved origins keep their setting, and the DNS records list has a filter for the ones that are not verified. The
-  API keeps its default and adds a notice. See [Verify the origin's certificate](docs/guides/proxy-and-origins.md#verify-the-origin-s-certificate).
+  API keeps its default and adds a notice. See [Verify the origin certificate](docs/guides/proxy-and-origins.md#verify-the-origin-certificate).
 - **The edge picks the better TLS suite.** The order of suites and key exchange groups is now written in the configuration. A visitor that
   offers an older suite first gets one with forward secrecy when it knows one. No visitor is cut off. See
   [Which visitors can connect](docs/guides/tls.md#which-visitors-can-connect).
