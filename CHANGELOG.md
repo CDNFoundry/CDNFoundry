@@ -7,6 +7,8 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.15.0] - 2027-01-01
+
 ### Added
 
 - **PoPs leave DNS during an upgrade.** Fleet takes each PoP out of DNS before it restarts it and puts it back after its health
@@ -24,7 +26,6 @@ single source of truth; `make version-check` enforces it.
 - **Replace the edge identity authority.** `identity-authority` in Fleet replaces the authority that signs edge, hub, and DNS node identities
   in three steps, without enrolling a host again. It waits for every host, names the ones that are behind, and can go back until the last
   step. See [Replace the identity authority](docs/operations/identity-authority.md).
-
 - **The post-quantum key exchange is optional in every direction.** Edges, hubs, the control plane, and the panels offer it beside the classic
   one, and every connection falls back by itself. `key-exchange` in Fleet turns it off for visitors, origins, internal connections, or the
   panels, for the fleet or one host. See [Post-quantum key exchange](docs/operations/key-exchange.md).
