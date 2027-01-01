@@ -229,6 +229,7 @@ func hubClientFor(hub hubEndpoint, identity tls.Certificate, roots *x509.CertPoo
 		TLSClientConfig: &tls.Config{
 			MinVersion:         tls.VersionTLS12,
 			CipherSuites:       internalCipherSuites,
+			CurvePreferences:   internalGroups(),
 			Certificates:       []tls.Certificate{identity},
 			InsecureSkipVerify: true, // replaced by VerifyPeerCertificate below
 			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {

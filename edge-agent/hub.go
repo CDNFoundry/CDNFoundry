@@ -530,7 +530,7 @@ func (h *hub) refreshTrust() {
 func (h *hub) tlsConfig() *tls.Config {
 	return &tls.Config{
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return h.trust.Load(), nil },
-		MinVersion:         tls.VersionTLS12, CipherSuites: internalCipherSuites, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: h.roots,
+		MinVersion:         tls.VersionTLS12, CipherSuites: internalCipherSuites, CurvePreferences: internalGroups(), ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: h.roots,
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			if certificate := h.certificate.Load(); certificate != nil {
 				return certificate, nil
