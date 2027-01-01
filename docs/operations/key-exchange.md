@@ -111,7 +111,7 @@ services:
   edge-agent: *classic
   # On the control host, for the internal direction:
   edge-control:
-    command: [nginx, -c, /etc/nginx/cdnf/classic.conf, -g, "daemon off;"]
+    command: [nginx, -c, /etc/nginx/classic.conf, -g, "daemon off;"]
 ```
 
 Leave out the variables of the directions you want to keep on `auto`. A hub and a DNS host use `EDGE_TLS_INTERNAL` on `hub` and `dns-agent`, and the origin probe uses `EDGE_TLS_ORIGINS` on `origin-probe`. For the panels, write these lines to `generated/allowlists/key-exchange.caddy` and restart `caddy`:

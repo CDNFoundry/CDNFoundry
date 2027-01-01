@@ -21,7 +21,8 @@ COPY docker/nginx/octane.conf /etc/nginx/cdnf/octane.conf
 FROM base AS edge-control
 COPY docker/nginx/edge-control.conf /etc/nginx/conf.d/default.conf
 # Read only when nginx is started with classic.conf: the same server without the hybrid key exchange (docs/operations/key-exchange.md).
+# classic.conf stays next to nginx.conf, because nginx looks for an included file such as fastcgi_params beside the main file.
 RUN mkdir -p /etc/nginx/cdnf/classic \
     && sed 's#?\*X25519MLKEM768/##' /etc/nginx/conf.d/default.conf > /etc/nginx/cdnf/classic/default.conf \
-    && sed 's#/etc/nginx/conf.d/#/etc/nginx/cdnf/classic/#' /etc/nginx/nginx.conf > /etc/nginx/cdnf/classic.conf \
-    && ! grep -rq MLKEM /etc/nginx/cdnf && grep -q cdnf/classic /etc/nginx/cdnf/classic.conf && grep -q ssl_ecdh_curve /etc/nginx/cdnf/classic/default.conf
+    && sed 's#/etc/nginx/conf.d/#/etc/nginx/cdnf/classic/#' /etc/nginx/nginx.conf > /etc/nginx/classic.conf \
+    && ! grep -rq MLKEM /etc/nginx/cdnf && grep -q cdnf/classic /etc/nginx/classic.conf && grep -q ssl_ecdh_curve /etc/nginx/cdnf/classic/default.conf

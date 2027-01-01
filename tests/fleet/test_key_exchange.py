@@ -38,7 +38,7 @@ def test_auto_gives_no_service_anything_and_classic_reaches_every_reader() -> No
     assert set(given(origins)) == {"cell-01", "cell-08", "edge-agent", "origin-probe"}
     internal = given(key_exchange.change(state, "internal", "classic"))
     assert set(internal) == {"cell-01", "cell-08", "edge-agent", "dns-agent", "hub", "edge-control"}
-    assert internal["edge-control"]["command"][:3] == ["nginx", "-c", "/etc/nginx/cdnf/classic.conf"]
+    assert internal["edge-control"]["command"][:3] == ["nginx", "-c", "/etc/nginx/classic.conf"]
     # A host may differ in both ways, and `inherit` forgets that.
     one = key_exchange.change(visitors, "visitors", "auto", "edge-2")
     assert given(one, "edge-2") == {} and given(one)

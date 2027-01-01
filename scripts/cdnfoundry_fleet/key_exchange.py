@@ -27,7 +27,7 @@ VARIABLES = {
     "internal": ("EDGE_TLS_INTERNAL", (*CELLS, "edge-agent", "dns-agent", "hub")),
 }
 # The image holds a second configuration of the edge API that differs in this alone.
-EDGE_CONTROL_COMMAND = ["nginx", "-c", "/etc/nginx/cdnf/classic.conf", "-g", "daemon off;"]
+EDGE_CONTROL_COMMAND = ["nginx", "-c", "/etc/nginx/classic.conf", "-g", "daemon off;"]
 GATEWAYS = ("caddy", "telemetry-gateway")
 GATEWAY_FILE = Path("generated/allowlists/key-exchange.caddy")
 CADDY_CURVES = "tls {\n\tcurves x25519 secp256r1 secp384r1\n}\n"
