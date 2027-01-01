@@ -55,8 +55,6 @@ test('a target is added, refused and removed', async ({ page }) => {
     await settle(page);
     await page.getByTestId('internet-target-create').click();
     const modal = page.locator('.fi-modal-window:visible');
-    // A click while the sheet still slides in scrolls its content to reach the button.
-    await animationsFinished(page);
     await modal.getByLabel(/What to watch/).fill('10.0.0.1');
     await modal.getByRole('button', { name: 'Watch target' }).click();
     await expect(modal).toContainText('It is not measured or looked up');
@@ -75,6 +73,8 @@ test('a target is added, refused and removed', async ({ page }) => {
 async function formSheet(page: Page): Promise<void> {
     await animationsFinished(page);
     await expectAccessible(page);
+    // Playwright scrolls the sheet when its click is briefly covered, which a reader's click never does. The picture starts at the top.
+    await page.locator('.fi-modal-window:visible').evaluate((sheet) => [sheet, ...sheet.querySelectorAll('*')].forEach((element) => { element.scrollTop = 0; }));
     await expect(page).toHaveScreenshot('admin-internet-target-form.png');
 }
 
