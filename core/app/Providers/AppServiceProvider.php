@@ -111,7 +111,7 @@ class AppServiceProvider extends ServiceProvider
             ControlPlaneMetrics::recordLogin(true, ($event->user->type ?? null) === 'admin' ? 'admin' : 'domain');
             // Panel sign-ins are audited like API sign-ins, so a new network is visible to the SOC.
             if ($event->user instanceof User) {
-                AuditLog::record($event->user, 'auth.login', $event->user, ['surface' => 'panel'], request()->ip());
+                AuditLog::record($event->user, 'auth.login', $event->user, ['surface' => 'panel', 'second_step' => $event->user->hasTwoStepSignIn()], request()->ip());
                 // A password entered now is a confirmation. A remembered or borrowed sign-in is not.
                 if ($event->guard === 'web' && request()->hasSession() && ! Impersonation::active() && ! Auth::guard('web')->viaRemember()) {
                     Protection::markConfirmed($event->user);

@@ -195,6 +195,8 @@ x-core: &core
     - ${EDGE_IDENTITY_CA_PRIVATE_KEY:?EDGE_IDENTITY_CA_PRIVATE_KEY is required}:/run/secrets/edge-identity-ca.key:ro
     - ${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY:-/dev/null}:/run/secrets/edge-identity-next-ca.key:ro
     - ${EDGE_PROXY_SECRET_FILE:?EDGE_PROXY_SECRET_FILE is required}:/run/secrets/edge-proxy-secret.conf:ro
+    # Only the public certificate, for the metric that says when it ends.
+    - ${EDGE_CONTROL_SERVER_CERTIFICATE:-/dev/null}:/run/secrets/edge-control-server.crt:ro
     - ${METRICS_TOKEN_FILE:?METRICS_TOKEN_FILE is required}:/run/secrets/metrics-token:ro
     - ${RESTIC_PASSWORD_FILE}:/run/secrets/restic-password:ro
 

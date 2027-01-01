@@ -1677,6 +1677,8 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
                          "${CDNF_UPLOAD_SCANNER_IMAGE:-clamav/clamav@sha256:918b668d446b43590ab99ed418b987b38dd8785a938a8d6e15f6836961458a83}",
                          # Set only while the edge identity authority is being replaced.
                          "${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY:-/dev/null}", "${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE:-}", "${EDGE_IDENTITY_ISSUER:-current}",
+                         # Read by core only for the metric that says when it ends.
+                         "${EDGE_CONTROL_SERVER_CERTIFICATE:-/dev/null}",
                          # Regions a domain can choose; empty hides the choice.
                          "${EDGE_CACHE_TIER_REGIONS:-}",
                          # The dedicated usage database is optional: unset, usage stays on the control database.

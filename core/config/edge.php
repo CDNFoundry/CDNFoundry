@@ -22,6 +22,9 @@ return [
     'identity_next_ca_private_key' => env('EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY', '/run/secrets/edge-identity-next-ca.key'),
     'identity_next_ca_private_key_passphrase' => env('EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE', ''),
     'identity_issuer' => env('EDGE_IDENTITY_ISSUER', 'current'),
+    // Read only for the metric that says when they end: the server authority, and the certificate edges see when they connect.
+    'server_ca_certificate' => '/run/secrets/usage-db-ca.crt',
+    'control_server_certificate' => '/run/secrets/edge-control-server.crt',
     // Edge identity certificates are renewed over mTLS at two thirds of this lifetime.
     'identity_validity_days' => max(2, min(3650, (int) env('EDGE_IDENTITY_VALIDITY_DAYS', 365))),
 

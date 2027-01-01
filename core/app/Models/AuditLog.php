@@ -48,6 +48,7 @@ class AuditLog extends Model
             'user.impersonation_ended' => 'Login as user ended',
             'platform.frozen' => 'Changes frozen',
             'platform.unfrozen' => 'Freeze lifted',
+            'edge.identity_new_address' => 'Edge identity used from a new address',
             'protection.weakened' => 'Account protection weakened',
             'auth.confirmed' => 'Identity confirmed',
             'auth.confirmation_failed' => 'Identity confirmation failed',

@@ -25,6 +25,12 @@ single source of truth; `make version-check` enforces it.
   in three steps, without enrolling a host again. It waits for every host, names the ones that are behind, and can go back until the last
   step. See [Replace the identity authority](docs/operations/identity-authority.md).
 
+- **Guided HSTS.** A domain can tell browsers to use only HTTPS: first for five minutes, then a week, then a year. It asks for working
+  certificates first, can be turned off again, and is off for every existing domain. See [HSTS](docs/guides/tls.md#hsts).
+- **Alerts for misused identities and certificates.** Five new alerts: an edge identity used from a new address, a refused identity, an
+  internal certificate that ends within 30 days, a change in the share of TLS versions, and an administrator who signs in without a second
+  step. They start on trial: shown in Grafana, sent to nobody. See [New alerts run on trial first](docs/operations/grafana.md#trial-alerts).
+
 ### Changed
 
 - **The artifact signing key must be a key of its own.** A new production installation stops at its first migration when the key is missing

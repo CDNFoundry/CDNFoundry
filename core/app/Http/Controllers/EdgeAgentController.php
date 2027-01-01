@@ -199,7 +199,7 @@ class EdgeAgentController extends Controller
                 'identity_certificate' => $signed['certificate'], 'bootstrap_consumed_at' => now(),
                 'identity_certificate_serial' => $signed['serial'],
                 'identity_certificate_expires_at' => CarbonImmutable::parse($signed['expires_at']),
-                'identity_revoked_at' => null, 'registered_at' => now(), 'agent_version' => $data['agent_version'],
+                'identity_revoked_at' => null, 'identity_addresses' => null, 'registered_at' => now(), 'agent_version' => $data['agent_version'],
             ]);
             $newlyRegistered = true;
             $serving = $edge->isServing();

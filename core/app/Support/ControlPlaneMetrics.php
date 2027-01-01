@@ -45,6 +45,12 @@ class ControlPlaneMetrics
         ]));
     }
 
+    /** A client certificate of this platform's own authority that was not accepted. */
+    public static function recordRefusedIdentity(string $reason): void
+    {
+        self::guard(fn () => self::increment('identity_refusals', ['reason' => $reason === 'mismatch' ? 'mismatch' : 'unknown']));
+    }
+
     /** @param  list<string>  $abilities */
     public static function recordTokenUse(array $abilities): void
     {
@@ -126,7 +132,7 @@ class ControlPlaneMetrics
                 $lines[] = sprintf('cdnfoundry_http_request_duration_seconds_count{route="%s"} %d', $escaped, $count);
             }
         }
-        foreach ([['logins', 'cdnfoundry_logins_total', 'Sign-in attempts by result and surface.'], ['token_use', 'cdnfoundry_api_token_requests_total', 'API requests made with a token, by ability.']] as [$family, $name, $help]) {
+        foreach ([['logins', 'cdnfoundry_logins_total', 'Sign-in attempts by result and surface.'], ['token_use', 'cdnfoundry_api_token_requests_total', 'API requests made with a token, by ability.'], ['identity_refusals', 'cdnfoundry_edge_identity_refusals_total', 'Requests with a certificate of the identity authority that is not the current identity of any host.']] as [$family, $name, $help]) {
             $rows = self::read($family);
             if ($rows === []) {
                 continue;
