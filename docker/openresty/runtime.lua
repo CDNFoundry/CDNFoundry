@@ -1791,11 +1791,15 @@ end
 -- Nginx refuses a request with more than max_headers of them (edge-runtime.conf) before any of this runs.
 local function request_headers() return (ngx.req.get_headers(0)) end
 
+-- How long a request waits for its score. A busy cell scores late, not wrong, and giving up costs more than waiting: the request is
+-- then inspected a second time. The wait is bounded, so a listener that stopped answering cannot hold requests for long.
+M.SCORE_TIMEOUT_MS = math.max(500, math.min(20000, tonumber(os.getenv("EDGE_WAF_SCORE_TIMEOUT_MS") or "") or 5000))
+
 local function score_request(body_limit, off_list)
     local outcome, body = waf_body.get(body_limit)
     if not waf_body.is_known(outcome) then return nil, outcome end
     local socket = ngx.socket.tcp()
-    socket:settimeouts(200, 1000, 2000)
+    socket:settimeouts(1000, 1000, M.SCORE_TIMEOUT_MS)
     local score_socket = os.getenv("EDGE_SCORE_SOCKET")
     local connected
     if score_socket then connected = socket:connect(score_socket) else connected = socket:connect("127.0.0.1", 9082) end
@@ -3430,6 +3434,7 @@ function M.prepare_waf()
     -- These headers are overwritten before ModSecurity runs and removed again
     -- before proxying. A client therefore cannot select another tenant's mode.
     set_waf_mode(mode)
+    ngx.req.clear_header("X-CDNF-Internal-WAF-Off")
     ngx.req.set_header("X-CDNF-Internal-WAF-Threshold", tostring(threshold))
     ngx.req.set_header("X-CDNF-Internal-WAF-Paranoia", tostring(paranoia))
     -- Exclusions are not honored: switching a whole request to monitor mode let
@@ -3918,6 +3923,8 @@ function M.access()
             ngx.var.cdn_waf_body_limit = failure.telemetry
             if failure_outcome == "scoring_failed" or not WAF_FAILURES[failure_outcome] then
                 record_security_event(WAF_FAILURES.scoring_failed.reason)
+                -- The inline engine leaves out the same rules and categories, so a request the domain tuned for is not refused.
+                if #off > 0 then ngx.req.set_header("X-CDNF-Internal-WAF-Off", "," .. table.concat(off, ",") .. ",") end
             elseif waf_mode == "block" then
                 return security_reject(failure.status, failure.reason)
             end
@@ -4179,6 +4186,7 @@ function M.origin_access()
     local config, served = M.lookup(host)
     if not config then return security_reject(421, "unknown_host") end
     ngx.req.clear_header("X-CDNF-Internal-WAF-Mode")
+    ngx.req.clear_header("X-CDNF-Internal-WAF-Off")
     ngx.req.clear_header("X-CDNF-Internal-WAF-Threshold")
     ngx.req.clear_header("X-CDNF-Internal-WAF-Paranoia")
     ngx.ctx.security_domain = config.domain_id or config.domain

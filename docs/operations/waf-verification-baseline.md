@@ -258,7 +258,7 @@ Read on 8 December 2026.
 | Build | The base image is pinned by digest; ModSecurity, its Nginx connector, the rule set and Brotli by commit; the OpenResty source by checksum. Alpine packages are pinned by minimum version only. ModSecurity gets a one-line include fix. |
 | Pins | The image records the rule set and engine commits it was built from. A contract test ties them to the control plane's pins, cells report them, and `CellRulesetDiffers` fires on a difference. |
 | Rule catalog | All 286 rules that add anomaly points are in the catalog and name themselves in a score, with nothing extra. `managed_waf.py` now fails if either stops being true; before, nothing checked it. |
-| Scoring and fallback | A loopback listener with 200 ms connect and 2 s read timeouts. When it fails, the inline engine inspects with unadjusted rules and `WafScoringFailing` counts it. A body too large, unreadable or encoded is refused in a blocking profile. |
+| Scoring and fallback | A loopback listener with a 1 s connect timeout and a 5 s read timeout (`EDGE_WAF_SCORE_TIMEOUT_MS`). When it fails, the inline engine inspects with the domain's own exclusions and `WafScoringFailing` counts it. A body too large, unreadable or encoded is refused in a blocking profile. |
 | Configuration delivery | Each artifact's checksum, kind, domain and revision are signed with Ed25519, and the agent verifies them before activation. |
 | Pool capability | Placement requires a WAF-capable pool, and removing the capability is refused while domains depend on it. The capability is the operator's statement: the pool's release label is not compared with anything. Cell reports and the rule set alert are what check it. |
 

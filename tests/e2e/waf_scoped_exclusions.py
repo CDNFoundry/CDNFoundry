@@ -16,7 +16,7 @@ import urllib.parse
 
 import managed_waf as base
 
-CELL = "cdnf-e2e-scoped-waf"
+CELL, BROKEN_CELL = "cdnf-e2e-scoped-waf", "cdnf-e2e-scoped-waf-broken"
 ORIGIN = "cdnf-e2e-scoped-origin"
 # The stub origin has no such pages, so a request the WAF lets through is answered 404 by the origin itself.
 ALLOWED = 404
@@ -37,7 +37,7 @@ def curl(ip: str, hostname: str, target: str, method: str = "GET", data: str | N
 
 
 def main() -> None:
-    run("docker", "rm", "-f", CELL, ORIGIN, check=False)
+    run("docker", "rm", "-f", CELL, BROKEN_CELL, ORIGIN, check=False)
     run("docker", "run", "-d", "--name", ORIGIN, "--network", base.NETWORK, "nginx:1.30.3-alpine")
     origin_ip = json.loads(run("docker", "inspect", ORIGIN).stdout)[0]["NetworkSettings"]["Networks"][base.NETWORK]["IPAddress"]
     with tempfile.TemporaryDirectory(prefix="cdnf-e2e-scoped-") as directory:
@@ -64,17 +64,21 @@ def main() -> None:
             "-keyout", str(temporary / "tls.key"), "-out", str(temporary / "tls.crt"))
         for item in (temporary / "tls.key", temporary / "tls.crt"):
             item.chmod(0o644)
-        run("docker", "run", "-d", "--name", CELL, "--network", base.NETWORK,
-            "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/active.json", "-e", "EDGE_STATUS_TOKEN=e2e", "-e", "EDGE_ACCESS_LOG_STDOUT=true",
-            "-v", f"{runtime}:/var/lib/cdnfoundry/runtime/active.json:ro",
-            "-v", f"{temporary / 'tls.crt'}:/run/edge/tls.crt:ro", "-v", f"{temporary / 'tls.key'}:/run/edge/tls.key:ro",
-            "--tmpfs", "/var/cache/nginx:rw,noexec,nosuid,size=64m,mode=0777", base.IMAGE)
-        try:
-            ip = json.loads(run("docker", "inspect", CELL).stdout)[0]["NetworkSettings"]["Networks"][base.NETWORK]["IPAddress"]
+        def start(name: str, *options: str) -> str:
+            run("docker", "run", "-d", "--name", name, "--network", base.NETWORK, *options,
+                "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/active.json", "-e", "EDGE_STATUS_TOKEN=e2e", "-e", "EDGE_ACCESS_LOG_STDOUT=true",
+                "-v", f"{runtime}:/var/lib/cdnfoundry/runtime/active.json:ro",
+                "-v", f"{temporary / 'tls.crt'}:/run/edge/tls.crt:ro", "-v", f"{temporary / 'tls.key'}:/run/edge/tls.key:ro",
+                "--tmpfs", "/var/cache/nginx:rw,noexec,nosuid,size=64m,mode=0777", base.IMAGE)
+            ip = json.loads(run("docker", "inspect", name).stdout)[0]["NetworkSettings"]["Networks"][base.NETWORK]["IPAddress"]
             deadline = time.monotonic() + 60
             while curl(ip, "plain.waf.test", "/ready") != 200 and time.monotonic() < deadline:
                 time.sleep(1)
             assert curl(ip, "plain.waf.test", "/") == 200
+            return ip
+
+        try:
+            ip = start(CELL)
 
             def expect(status: int, target: str, label: str, **kwargs: object) -> None:
                 got = curl(ip, "scoped.waf.test", target, **kwargs)
@@ -108,6 +112,16 @@ def main() -> None:
                                           (ALLOWED, f"/xss?q={XSS}", "a log-only rule alone"), (403, f"/both?q={XSS}&id={SQLI}", "both")):
                 got = curl(ip, "watched.waf.test", target)
                 assert got == status, ("log only: " + label, got)
+
+            # A cell whose scoring listener does not answer: the inline engine decides, and it leaves out the same rules.
+            broken = start(BROKEN_CELL, "-e", "EDGE_SCORE_SOCKET=unix:/tmp/no-such-listener.sock")
+            for status, hostname, target, headers in (
+                (ALLOWED, "scoped.waf.test", f"/editor?q={XSS}", ()), (403, "scoped.waf.test", f"/other?q={XSS}", ()),
+                (403, "scoped.waf.test", f"/editor?id={SQLI}", ()), (ALLOWED, "watched.waf.test", f"/xss?q={XSS}", ()),
+                (403, "watched.waf.test", f"/sqli?id={SQLI}", ()), (403, "plain.waf.test", f"/editor?q={XSS}", ()),
+                (403, "plain.waf.test", f"/editor?q={XSS}", ("X-CDNF-Internal-WAF-Off: ,941,949,",))):
+                got = curl(broken, hostname, target, headers=headers)
+                assert got == status, ("scoring listener down", hostname, target, headers, got)
             report = run("docker", "exec", CELL, "wget", "-qO-", "--header", "X-Edge-Status-Token: e2e", "http://127.0.0.1:9080/passive-failures").stdout
             logged = sum(event["count"] for event in json.loads(report)["security"] if event["domain_id"] == 97 and event["reason_code"] == "waf_rule_logged")
             assert logged == 2, f"expected the two requests that matched a log-only rule, got {logged}"
@@ -121,7 +135,7 @@ def main() -> None:
             blocked = [row for row in rows if row["hostname"] == "scoped.waf.test" and row["path"].startswith("/other?q=")]
             assert blocked and all(row["waf_action"] == "block" and row["waf_rule_id"] != 949110 for row in blocked), blocked[:2]
         finally:
-            run("docker", "rm", "-f", CELL, ORIGIN, check=False)
+            run("docker", "rm", "-f", CELL, BROKEN_CELL, ORIGIN, check=False)
     print("e2e managed WAF scoped exclusion and log-only qualification passed")
 
 

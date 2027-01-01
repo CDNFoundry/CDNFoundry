@@ -66,7 +66,7 @@ A domain lives on one cell per edge host, so a single busy domain gets only its 
 | 1 | about 2,500 | about 350 | |
 | 2 | about 5,200 | about 735 | two workers |
 
-A cache MISS to a local origin is about 780 per CPU, and a 4 KB POST with the balanced WAF about 110 per CPU. The WAF costs about 7 times the CPU of serving the same cached response. If one domain carries more than its cell can serve, raise `EDGE_CELL_CPUS`; the calculator below checks this with `--busiest-domain-rps`.
+A cache MISS to a local origin is about 780 per CPU, and a 4 KB POST with the balanced WAF about 110 per CPU. The WAF costs about 7 times the CPU of serving the same cached response. A cache MISS with the WAF on costs about 3 times the CPU of one without it. So a domain that is mostly uncached and uses the WAF needs about three times the cell CPU: if it ran on 1 CPU with the WAF off, give its cells 3. If one domain carries more than its cell can serve, raise `EDGE_CELL_CPUS`; the calculator below checks this with `--busiest-domain-rps`.
 
 ### Other edge numbers
 
@@ -102,7 +102,8 @@ The optional [packet filter](fleet-engine.md#packet-filter) needs Linux 5.9 or l
 What the staging measurements support:
 
 - **Domains barely cost anything in the database.** 50,005 domains and 150,000 records took 145 MB, and API speed was the same as with 1,000 domains.
-- **The control host is limited by CPU, not memory.** The 4 vCPU host averaged 58 % CPU at idle. The scheduler alone uses half a core to a full core.
+- **Do not run production on a control host with less than 8 GB.** With 3.9 GB the staging host had to use swap, which slows every job and page. `topology review` reports a host below its minimum.
+- **With enough memory, the control host is limited by CPU.** The 4 vCPU host averaged 58 % CPU at idle. The scheduler alone uses half a core to a full core.
 - **API capacity on that host was 7 to 10 requests per second.** That image built no Laravel caches, so every request spent about 90 ms of CPU starting the framework. A production container now builds them when it starts and a trivial request costs about 30 ms; API capacity has not been measured again. Moving ClickHouse and the DNS database off the control host also frees CPU for the API.
 - **Adding PHP workers did not help.** Add CPU, not workers.
 - **Telemetry storage:** about 49 bytes per request event and 24 bytes per DNS event, compressed. For 100 requests per second that is about 0.4 GB a day. That was measured before 2.12.0, which adds sorted copies of a few columns for [Investigate](../guides/investigate.md): in a test with 10 million requests they made the stored request events 69 % larger. Plan about 0.7 GB a day for the same traffic (estimate). Request events are kept for 7 days.
