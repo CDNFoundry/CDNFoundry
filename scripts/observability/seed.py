@@ -46,7 +46,7 @@ def backfill_clickhouse() -> None:
         return f"""
 INSERT INTO cdnf.edge_events (occurred_at, domain_id, hostname, method, path, status, bytes_in, bytes_out, bytes_sent, cache_status, origin_latency_ms, upstream_header_ms,
     origin_error, origin_role, origin_transition, security_action, security_reason, security_class, edge_id, pop, region, client_ip, ip_version, country, continent, asn,
-    user_agent, event_type, request_time_ms, server_protocol, ssl_protocol, ssl_cipher, scheme, request_id, waf_profile, waf_rule_id, waf_score, waf_action, waf_processing_us,
+    user_agent, event_type, request_time_ms, server_protocol, ssl_protocol, ssl_cipher, tls_group, scheme, request_id, waf_profile, waf_rule_id, waf_score, waf_action, waf_processing_us,
     upstream_connect_ms, edge_ttfb_ms)
 SELECT
     {start} + toIntervalSecond(cityHash64(n, 99) % ({density})) AS occurred_at,
@@ -77,6 +77,7 @@ SELECT
     multiIf(cityHash64(n, 18) % 100 < 60, 'h2', cityHash64(n, 18) % 100 < 95, 'http/1.1', 'h3'),
     if(cityHash64(n, 19) % 100 < 80, 'TLSv1.3', 'TLSv1.2') AS tls,
     if(tls = 'TLSv1.3', 'TLS_AES_256_GCM_SHA384', 'ECDHE-RSA-AES128-GCM-SHA256'),
+    multiIf(tls = 'TLSv1.2', 'P-256', cityHash64(n, 31) % 100 < 65, 'X25519MLKEM768', 'X25519'),
     'https',
     concat(lower(hex(cityHash64(n, 20))), lower(hex(cityHash64(n, 21)))),
     'balanced', if(cityHash64(n, 10) % 1000 < 3, 942100 + cityHash64(n, 22) % 5, 0), if(cityHash64(n, 10) % 1000 < 3, 5, 0),
@@ -202,6 +203,8 @@ def backfill_prometheus(hours: int = 48) -> None:
             for reason in model.TLS_REASONS:
                 add("cdnf_edge_tls_failures_total", {**base, "reason": reason}, t, model.tls_total(pop, reason, t, scenarios))
                 add("cdnf:edge_tls_failures:rate5m", {**base, "reason": reason}, t, (model.tls_total(pop, reason, t, scenarios) - model.tls_total(pop, reason, before, scenarios)) / 300)
+            for version, group, result, share in model.ORIGIN_TLS:
+                add("cdnf_edge_origin_tls_handshakes_total", {**base, "version": version, "group": group, "result": result}, t, total * share)
             for rcode in model.DNS_RCODE:
                 for outcome in ("answered", "response_limit"):
                     labels = {"pop": pop["pop"], "region": pop["region"], "rcode": rcode, "outcome": outcome}

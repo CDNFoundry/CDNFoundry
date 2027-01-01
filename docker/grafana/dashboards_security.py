@@ -131,7 +131,13 @@ def dns_abuse() -> dict:
     return dashboard("cdnf-dns-abuse", "DNS abuse", "cdnf-soc", "Random-subdomain and NXDOMAIN floods, response-limit hits, top queried zones and client networks, and amplification-prone query types.", rows, runbook="dns-flood")
 
 
+TLS_RANGE = f"interval_start >= toStartOfHour($__fromTime) AND interval_start < $__toTime AND {SCOPE}"
+KEY_EXCHANGE = "multiIf(tls_group = '', 'not reported', tls_group = 'none', 'no group', tls_group)"
+
+
 def tls_posture() -> dict:
+    key_exchange = SeriesSQL(f"SELECT $__timeInterval(interval_start) AS time, concat(ssl_protocol, ' ', {KEY_EXCHANGE}) AS negotiated, sum(requests) AS requests FROM cdnf.edge_tls_hourly WHERE {TLS_RANGE} GROUP BY time, negotiated ORDER BY time")
+    key_exchange.label = "negotiated"
     rows = [
         [stat("Handshake failures", "TLS handshakes that failed in the selected range.", [ch("SELECT sum(failures) AS failures FROM cdnf.tls_failures_hourly WHERE interval_start >= toStartOfHour($__fromTime) AND interval_start < $__toTime", table=True)], "short", "zero_warn", w=6),
          stat("Expiring in 14 days", "Active certificates that expire within 14 days.", [pg("SELECT count(*) AS expiring FROM grafana_tls_certificates WHERE status = 'active' AND expires_at < now() + interval '14 days'")], "short", "zero_good", w=6),
@@ -142,9 +148,13 @@ def tls_posture() -> dict:
         [piechart("Protocol mix", "Requests by TLS version.", [ch(top("ssl_protocol", CH_REQUESTS, "requests", coarse=True, where="ssl_protocol != ''"), table=True)], "short"),
          piechart("Cipher mix", "Requests by negotiated cipher.", [ch(top("ssl_cipher", CH_REQUESTS, "requests", coarse=True, where="ssl_cipher != ''"), table=True)], "short"),
          table("Certificates by expiry", "Active certificates, soonest to expire first.", [pg("SELECT domain_id, kind, status, expires_at, extract(day FROM expires_at - now())::int AS days_left FROM grafana_tls_certificates WHERE status = 'active' ORDER BY expires_at LIMIT 50")], w=8)],
+        [with_span(timeseries("Visitor key exchange", "HTTPS requests per hour by TLS version and key exchange group over the last 24 hours, whatever range the dashboard shows.", [ch(key_exchange)], "short", stack=True, w=12), "24h"),
+         timeseries("Origin handshakes", "New TLS connections to origins per second, by version, key exchange group and result. Failed also counts origins that did not answer.", [prom(f"sum by (version, group, result) (rate(cdnf_edge_origin_tls_handshakes_total{{{SP}}}[5m]))", "{{version}} {{group}} {{result}}")], "ops", stack=True, w=12)],
+        [table("Key exchange by domain", "HTTPS requests of each domain with TLS 1.2 and with the hybrid key exchange, most requests first.", [ch(f"SELECT domain_id, sum(requests) AS https_requests, sumIf(requests, ssl_protocol = 'TLSv1.2') AS tls_1_2, sumIf(requests, tls_group = 'X25519MLKEM768') AS hybrid, sumIf(requests, tls_group = '') AS not_reported FROM cdnf.edge_tls_hourly WHERE {TLS_RANGE} GROUP BY domain_id ORDER BY https_requests DESC LIMIT 50", table=True)], w=24, h=7)],
+        [table("Key exchange by edge", "HTTPS requests of each edge with TLS 1.2 and with the hybrid key exchange, most requests first.", [ch(f"SELECT pop, edge_id, sum(requests) AS https_requests, sumIf(requests, ssl_protocol = 'TLSv1.2') AS tls_1_2, sumIf(requests, tls_group = 'X25519MLKEM768') AS hybrid, sumIf(requests, tls_group = '') AS not_reported FROM cdnf.edge_tls_hourly WHERE {TLS_RANGE} GROUP BY pop, edge_id ORDER BY https_requests DESC LIMIT 50", table=True)], w=24, h=7)],
         [table("Recent ACME failures", "Managed certificate orders that failed, newest first.", [pg("SELECT domain_id, status, started_at, finished_at FROM grafana_tls_orders WHERE status = 'failed' ORDER BY finished_at DESC NULLS LAST LIMIT 20")], w=24)],
     ]
-    return dashboard("cdnf-tls-posture", "TLS posture", "cdnf-soc", "Handshake failures by reason, protocol and cipher mix, certificates by expiry, and ACME failures.", rows, runbook="tls-handshake-failures")
+    return dashboard("cdnf-tls-posture", "TLS posture", "cdnf-soc", "Handshake failures by reason, protocol, cipher and key exchange mix, origin handshakes, certificates by expiry, and ACME failures.", rows, runbook="tls-handshake-failures")
 
 
 def access_audit() -> dict:

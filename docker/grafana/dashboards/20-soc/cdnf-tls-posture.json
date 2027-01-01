@@ -109,7 +109,7 @@
       }
     ]
   },
-  "description": "Handshake failures by reason, protocol and cipher mix, certificates by expiry, and ACME failures.",
+  "description": "Handshake failures by reason, protocol, cipher and key exchange mix, origin handshakes, certificates by expiry, and ACME failures.",
   "editable": false,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -824,6 +824,341 @@
     },
     {
       "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "HTTPS requests per hour by TLS version and key exchange group over the last 24 hours, whatever range the dashboard shows. Follows the region, pop, edge, domain filters; does not follow pool, hostname.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "displayName": "${__field.labels.negotiated}",
+          "mappings": [
+            {
+              "options": {
+                "match": "null+nan",
+                "result": {
+                  "color": "text",
+                  "text": "No matching records"
+                }
+              },
+              "type": "special"
+            }
+          ],
+          "noValue": "No matching records",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "hideTimeOverride": true,
+      "id": 10,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "queryType": "timeSeries",
+          "rawSql": "SELECT $__timeInterval(interval_start) AS time, concat(ssl_protocol, ' ', multiIf(tls_group = '', 'not reported', tls_group = 'none', 'no group', tls_group)) AS negotiated, sum(requests) AS requests FROM cdnf.edge_tls_hourly WHERE interval_start >= toStartOfHour($__fromTime) AND interval_start < $__toTime AND $__conditionalAll(region IN (${region:singlequote}), $region) AND $__conditionalAll(pop IN (${pop:singlequote}), $pop) AND $__conditionalAll(edge_id IN (${edge:singlequote}), $edge) AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY time, negotiated ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "timeFrom": "24h",
+      "title": "Visitor key exchange",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "New TLS connections to origins per second, by version, key exchange group and result. Failed also counts origins that did not answer. Follows the region, pop filters; does not follow edge, pool, domain, hostname.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [
+            {
+              "options": {
+                "match": "null+nan",
+                "result": {
+                  "color": "text",
+                  "text": "Not reporting"
+                }
+              },
+              "type": "special"
+            }
+          ],
+          "noValue": "Not reporting",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "id": 11,
+      "options": {
+        "legend": {
+          "calcs": [],
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (version, group, result) (rate(cdnf_edge_origin_tls_handshakes_total{region=~\"$region\",pop=~\"$pop\"}[5m]))",
+          "instant": false,
+          "legendFormat": "{{version}} {{group}} {{result}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Origin handshakes",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "HTTPS requests of each domain with TLS 1.2 and with the hybrid key exchange, most requests first. Follows the region, pop, edge, domain filters; does not follow pool, hostname.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "noValue": "\u2013",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(.*_id|rule|domain|asn|id)$"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "id": 12,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT domain_id, sum(requests) AS https_requests, sumIf(requests, ssl_protocol = 'TLSv1.2') AS tls_1_2, sumIf(requests, tls_group = 'X25519MLKEM768') AS hybrid, sumIf(requests, tls_group = '') AS not_reported FROM cdnf.edge_tls_hourly WHERE interval_start >= toStartOfHour($__fromTime) AND interval_start < $__toTime AND $__conditionalAll(region IN (${region:singlequote}), $region) AND $__conditionalAll(pop IN (${pop:singlequote}), $pop) AND $__conditionalAll(edge_id IN (${edge:singlequote}), $edge) AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY domain_id ORDER BY https_requests DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "title": "Key exchange by domain",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "HTTPS requests of each edge with TLS 1.2 and with the hybrid key exchange, most requests first. Follows the region, pop, edge, domain filters; does not follow pool, hostname.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "noValue": "\u2013",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(.*_id|rule|domain|asn|id)$"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 35
+      },
+      "id": 13,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "queryType": "table",
+          "rawSql": "SELECT pop, edge_id, sum(requests) AS https_requests, sumIf(requests, ssl_protocol = 'TLSv1.2') AS tls_1_2, sumIf(requests, tls_group = 'X25519MLKEM768') AS hybrid, sumIf(requests, tls_group = '') AS not_reported FROM cdnf.edge_tls_hourly WHERE interval_start >= toStartOfHour($__fromTime) AND interval_start < $__toTime AND $__conditionalAll(region IN (${region:singlequote}), $region) AND $__conditionalAll(pop IN (${pop:singlequote}), $pop) AND $__conditionalAll(edge_id IN (${edge:singlequote}), $edge) AND $__conditionalAll(domain_id IN (${domain:csv}), $domain) GROUP BY pop, edge_id ORDER BY https_requests DESC LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "title": "Key exchange by edge",
+      "type": "table"
+    },
+    {
+      "datasource": {
         "type": "postgres",
         "uid": "control-db"
       },
@@ -876,9 +1211,9 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 20
+        "y": 42
       },
-      "id": 10,
+      "id": 14,
       "options": {
         "cellHeight": "sm",
         "footer": {
