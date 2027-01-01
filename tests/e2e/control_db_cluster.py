@@ -169,11 +169,17 @@ class Writer:
         output = run("docker", "logs", self.name)
         return [(int(p[1]), float(p[3])) for line in output.splitlines() if (p := line.split()) and p[0] == "ack"]
 
+    def state(self) -> str:
+        """What the writer last said and which connections it holds, for a failure message."""
+        said = run("docker", "logs", "--tail", "8", self.name)
+        sockets = run("docker", "exec", self.name, "sh", "-c", "getent hosts control-db; cat /proc/net/tcp /proc/net/tcp6 | awk '{print $3, $4}' | sort | uniq -c", check=False)
+        return f"the writer said:\n{said}\nand its connections are:\n{sockets}"
+
     def check(self, label: str, since: float) -> None:
         # The writer must be committing again before the rows are counted.
         deadline = time.time() + 120
         while not (self.acks() and self.acks()[-1][1] > time.time() - 2):
-            assert time.time() < deadline, f"{label}: writes did not come back"
+            assert time.time() < deadline, f"{label}: writes did not come back; {self.state()}"
             time.sleep(1)
         acks = self.acks()
         ends = sorted(end for _, end in acks)
