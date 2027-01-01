@@ -15,6 +15,8 @@ single source of truth; `make version-check` enforces it.
 - **The request limit of a whole domain is a visible setting.** An administrator can see and raise it, a new alert tells when a domain
   reaches it, and its refusals have their own reason. See [Limits](docs/reference/limits.md).
 - **Filters for the operations list.** `GET /api/admin/operations` takes `status` and `type`.
+- **See what TLS negotiates.** The TLS posture dashboard shows which TLS version and key exchange visitors use, per domain and per edge,
+  and how connections to origins end. A request's details show its key exchange. See [TLS posture](docs/reference/grafana/tls-posture.md).
 
 ### Changed
 
@@ -26,6 +28,8 @@ single source of truth; `make version-check` enforces it.
 
 ### Fixed
 
+- **Links between edge hosts and to a regional hub** accept TLS 1.2 with forward secrecy when the network between them does not let TLS 1.3
+  through. TLS 1.3 stays the first choice, and both ends still prove their identity.
 - **Requests from many new addresses** no longer slow an edge down while it makes room in its counters.
 - **A form sent to an upload address set to "Body is the file"** is opened and every part is scanned, so a form no longer hides a file.
 - **Forged visitor address headers** no longer reach the origin.
