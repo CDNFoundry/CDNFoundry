@@ -1,20 +1,21 @@
 # Used only by tests/browser/run.sh. A disposable sqlite database on tmpfs: it never touches the development
-# PostgreSQL or any named volume, and disappears when the container stops.
+# PostgreSQL or any named volume, and disappears when the container stops. CDNF_BROWSER_CONTAINER and CDNF_BROWSER_PORT let run.sh
+# start one stack per Playwright project beside each other.
 services:
   browser-app:
     extends:
       file: compose.dev.yml
       service: core
-    container_name: cdnfoundry-browser-app
+    container_name: ${CDNF_BROWSER_CONTAINER:-cdnfoundry-browser-app}
     restart: "no"
     depends_on: !reset {}
     healthcheck: !reset {}
     networks: !override [default]
-    ports: !override ["127.0.0.1:18080:8000"]
+    ports: !override ["127.0.0.1:${CDNF_BROWSER_PORT:-18080}:8000"]
     environment:
       APP_ENV: local
       APP_DEBUG: "false"
-      APP_URL: http://127.0.0.1:18080
+      APP_URL: http://127.0.0.1:${CDNF_BROWSER_PORT:-18080}
       APP_CONFIG_CACHE: /tmp/cdnfoundry-browser-config.php
       DB_CONNECTION: sqlite
       DB_DATABASE: /tmp/browser.sqlite

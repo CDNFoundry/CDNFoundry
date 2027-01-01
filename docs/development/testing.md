@@ -108,6 +108,8 @@ tests/browser/run.sh docs-screenshots.spec.ts docs-domain-features.spec.ts
 tests/browser/run-fleet.sh docs-screenshots.spec.ts
 ```
 
+The full panel suite runs its four projects one after another. With about 8 GB of free memory, `CDNF_BROWSER_PARALLEL=true tests/browser/run.sh` runs them at the same time, each against a stack of its own, and writes one log per project in `/tmp`.
+
 `make docs-check` verifies that the generated captures record the current `VERSION` before building the documentation.
 
 Phone capture cases skip intentionally because documentation images are desktop

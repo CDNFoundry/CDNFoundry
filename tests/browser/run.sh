@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the Playwright suite against a disposable sqlite stack with generated credentials.
 # Never targets production and never touches the persistent development database or volumes.
+# CDNF_BROWSER_PARALLEL=true runs the four projects at the same time, each against a stack of its own (about 8 GB of free memory).
 set -euo pipefail
 browser_repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$browser_repo_root"
@@ -49,6 +50,26 @@ case " $* " in
     ;;
   *)
     status=0
+    if [ "${CDNF_BROWSER_PARALLEL:-false}" = true ]; then
+      port=18081 runs=()
+      for project in light-desktop light-phone dark-desktop dark-phone; do
+        (
+          export CDNF_BROWSER_CONTAINER="cdnfoundry-browser-$project" CDNF_BROWSER_PORT="$port" CDNF_BROWSER_BASE_URL="http://127.0.0.1:$port"
+          compose=(docker compose -p "cdnfoundry-browser-$project" -f "$browser_repo_root/compose.dev.yml" -f "$browser_repo_root/compose.browser.yml")
+          trap '"${compose[@]}" down --timeout 5 >/dev/null 2>&1' EXIT
+          (cd "$browser_repo_root" && start_stack)
+          npx playwright test --project="$project" --output="test-results/$project" "$@"
+        ) >"/tmp/cdnfoundry-browser-$project.log" 2>&1 &
+        runs+=("$!")
+        port=$((port + 1))
+      done
+      for run in "${runs[@]}"; do wait "$run" || status=1; done
+      for project in light-desktop light-phone dark-desktop dark-phone; do
+        echo "== $project (/tmp/cdnfoundry-browser-$project.log)"
+        grep -E '^ +[0-9]+ (passed|failed|skipped|flaky|did not run)|^    \[' "/tmp/cdnfoundry-browser-$project.log" || tail -n 5 "/tmp/cdnfoundry-browser-$project.log"
+      done
+      exit "$status"
+    fi
     for project in light-desktop light-phone dark-desktop dark-phone; do
       (cd "$browser_repo_root" && start_stack)
       npx playwright test --project="$project" "$@" || status=1
