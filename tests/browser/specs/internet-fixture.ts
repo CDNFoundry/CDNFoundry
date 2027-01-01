@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-function run(code: string): void {
+export function run(code: string): void {
     const output = execFileSync('docker', ['exec', '-e', 'HOME=/tmp', process.env.CDNF_BROWSER_CONTAINER ?? 'cdnfoundry-browser-app', 'php', 'artisan', 'tinker', `--execute=${code}`], { encoding: 'utf8', timeout: 120_000 });
     if (!output.includes('done')) throw new Error(`the fixture did not finish: ${output.slice(-1500)}`);
 }
