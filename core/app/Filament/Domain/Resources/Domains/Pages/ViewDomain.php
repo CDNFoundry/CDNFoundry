@@ -933,10 +933,10 @@ class ViewDomain extends ViewRecord
                 ->action(fn () => $this->changeMaintenance(null)),
             Action::make('quarantineSecurity')->icon('phosphor-prohibit')->label('Quarantine domain')->color('danger')->requiresConfirmation()
                 ->visible(fn (): bool => auth()->user()?->isAdmin() === true && $this->record->security_state !== 'quarantined' && $this->record->dnsRecords()->where('mode', 'proxied')->exists())
-                ->action(fn () => $this->changeSecurityState('quarantined', EdgePool::query()->where('enabled', true)->where('withdrawn', false)->where('kind', 'quarantine')->orderBy('id')->firstOrFail())),
+                ->action(fn () => $this->changeSecurityState('quarantined', 'quarantine')),
             Action::make('returnSecurityToNormal')->icon('phosphor-shield-check')->label('Return to normal')->color('success')->requiresConfirmation()
                 ->visible(fn (): bool => auth()->user()?->isAdmin() === true && in_array($this->record->security_state, ['restricted', 'quarantined'], true))
-                ->action(fn () => $this->changeSecurityState('recovering', EdgePool::query()->where('enabled', true)->where('withdrawn', false)->where('kind', 'shared')->orderBy('id')->firstOrFail())),
+                ->action(fn () => $this->changeSecurityState('recovering', 'shared')),
             Action::make('rollbackProxy')->icon('phosphor-arrow-counter-clockwise')->label('Rollback proxy revision')->color('warning')->requiresConfirmation()->schema([
                 Select::make('revision')->label(FilamentHelp::label('Revision', 'An earlier validated configuration. Rolling back saves it again as a new revision; nothing is lost.'))->placeholder('Choose a revision')->options(fn (): array => EdgeRevision::query()->where('domain_id', $this->record->id)->where('status', 'validated')->where('revision', '<', $this->record->revision)->latest('revision')->limit(50)->get()
                     ->mapWithKeys(fn (EdgeRevision $revision): array => [$revision->revision => "#{$revision->revision} · {$revision->created_at->copy()->setTimezone(app(PlatformSettings::class)->displayTimezone())->format('Y-m-d H:i:s')}"])->all())->required(),
@@ -1178,24 +1178,28 @@ class ViewDomain extends ViewRecord
             })];
     }
 
-    private function changeSecurityState(string $state, ?EdgePool $pool): void
+    private function changeSecurityState(string $state, string $poolKind): void
     {
+        $pool = EdgePool::serving($poolKind);
+        if ($pool === null) {
+            Notification::make()->danger()->title('Nothing was changed')->body(EdgePool::noneServing($poolKind))->send();
+
+            return;
+        }
         DB::transaction(function () use ($pool, $state): void {
             $domain = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
             $domain->update(['security_state' => $state, 'security_state_changed_at' => now(), 'revision' => $domain->revision + 1]);
-            if ($pool !== null) {
-                DomainEdgePlacement::query()->updateOrCreate(['domain_id' => $domain->id], [
-                    'target_pool_id' => $pool->id, 'desired_revision' => $domain->revision,
-                    'state' => 'deploying', 'drain_after' => null, 'last_error' => null,
-                ]);
-            }
+            DomainEdgePlacement::query()->updateOrCreate(['domain_id' => $domain->id], [
+                'target_pool_id' => $pool->id, 'desired_revision' => $domain->revision,
+                'state' => 'deploying', 'drain_after' => null, 'last_error' => null,
+            ]);
             if ($state === 'quarantined') {
                 $domain->securityEvents()->create([
                     'state' => $state, 'reason_code' => 'domain_quarantined',
-                    'details' => ['actor_id' => auth()->id(), 'target_pool_id' => $pool?->id], 'occurred_at' => now(),
+                    'details' => ['actor_id' => auth()->id(), 'target_pool_id' => $pool->id], 'occurred_at' => now(),
                 ]);
             }
-            AuditLog::record(auth()->user(), "security.domain_$state", $domain, ['revision' => $domain->revision, 'target_pool_id' => $pool?->id], request()->ip());
+            AuditLog::record(auth()->user(), "security.domain_$state", $domain, ['revision' => $domain->revision, 'target_pool_id' => $pool->id], request()->ip());
             if (in_array($state, ['recovering', 'normal'], true)) {
                 ChangeAutomaticSecurityState::execute($domain, 'normal', 'operator_return_to_normal', ['actor_id' => auth()->id()]);
             }

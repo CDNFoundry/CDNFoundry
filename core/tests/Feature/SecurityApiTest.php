@@ -355,6 +355,27 @@ class SecurityApiTest extends TestCase
         $this->assertDatabaseHas('security_events', ['domain_id' => $domain->id, 'reason_code' => 'domain_quarantined']);
     }
 
+    public function test_quarantine_says_why_no_pool_can_take_the_domain(): void
+    {
+        Queue::fake();
+        [, $domain] = $this->ownedDomain(true);
+        $admin = User::factory()->admin()->create();
+        $pool = EdgePool::query()->where('kind', 'quarantine')->firstOrFail();
+        $pool->update(['enabled' => false]);
+        $path = "/api/admin/domains/{$domain->id}/quarantine";
+
+        $this->actingAs($admin)->postJson($path)->assertConflict()
+            ->assertJsonPath('message', "The quarantine service pool \"{$pool->name}\" is disabled. Enable it under Service pools first.");
+        $pool->update(['enabled' => true, 'withdrawn' => true]);
+        $this->actingAs($admin)->postJson($path)->assertConflict()
+            ->assertJsonPath('message', "The quarantine service pool \"{$pool->name}\" is withdrawn. Restore it under Service pools first.");
+        $this->assertSame('normal', $domain->refresh()->security_state);
+        $this->assertDatabaseMissing('security_events', ['domain_id' => $domain->id]);
+
+        $pool->update(['withdrawn' => false]);
+        $this->actingAs($admin)->postJson($path)->assertAccepted();
+    }
+
     public function test_pool_maintenance_is_bounded_async_idempotent_and_expires(): void
     {
         $admin = User::factory()->admin()->create();

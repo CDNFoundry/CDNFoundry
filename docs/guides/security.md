@@ -1190,7 +1190,10 @@ state shows in the API as `automatic_state`, `configured_state`, and the stricte
 `state`.
 
 Quarantine uses the normal placement protocol: CDNFoundry delivers the domain to
-the quarantine pool, publishes its addresses, then drains the shared source.
+the quarantine pool, publishes its addresses, then drains the shared source. It
+needs an enabled quarantine pool that is not withdrawn. Without one nothing
+changes: the panel shows **Nothing was changed** with the reason, and the API
+answers `409`. **Return to normal** needs a shared pool in the same way.
 
 ## Incident controls
 

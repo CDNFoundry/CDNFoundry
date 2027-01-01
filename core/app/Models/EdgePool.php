@@ -92,7 +92,25 @@ class EdgePool extends Model
     /** The pool that serves proxied names before a domain has an active placement. */
     public static function defaultShared(): ?self
     {
-        return static::query()->where('enabled', true)->where('withdrawn', false)->where('kind', 'shared')->orderBy('id')->first();
+        return self::serving('shared');
+    }
+
+    /** The first pool of a kind that may take domains, or null when every one is disabled, withdrawn or missing. */
+    public static function serving(string $kind): ?self
+    {
+        return static::query()->where('enabled', true)->where('withdrawn', false)->where('kind', $kind)->orderBy('id')->first();
+    }
+
+    /** Why no pool of a kind can take a domain, and what to do about it. */
+    public static function noneServing(string $kind): string
+    {
+        $pool = static::query()->where('kind', $kind)->orderBy('id')->first();
+
+        return match (true) {
+            $pool === null => "There is no {$kind} service pool. Create one under Service pools first.",
+            ! $pool->enabled => "The {$kind} service pool \"{$pool->name}\" is disabled. Enable it under Service pools first.",
+            default => "The {$kind} service pool \"{$pool->name}\" is withdrawn. Restore it under Service pools first.",
+        };
     }
 
     /**
