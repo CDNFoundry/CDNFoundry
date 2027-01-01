@@ -126,7 +126,8 @@ A misspelt value stops the service at its start with a message that names the va
 
 ## What this does not cover
 
-- **Certificates** are still signed with the classic RSA and ECDSA. No public authority issues another kind yet. A signature protects the moment of the connection, so a recording made today gains nothing from it.
+- **Certificates** are still signed with the classic RSA and ECDSA. Browsers accept no other kind from a public authority yet. A signature protects the moment of the connection, so a recording made today gains nothing from it.
 - **The WireGuard tunnel** between your hosts uses its own classic key exchange. See [How nodes connect](node-connections.md).
 - **Services that one host runs for itself** do not leave the host.
 - **Databases and queues** between hosts use the tunnel, or the encryption of the service you connect to.
+- **Every network in the world.** The fallback and both settings are tested in a laboratory, with old clients, old servers, and small packets. They were not yet compared on real mobile networks or behind inspecting firewalls. Watch the [TLS posture](../reference/grafana/tls-posture.md) dashboard after an upgrade.

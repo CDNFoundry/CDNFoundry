@@ -209,6 +209,27 @@ are coming from a release older than 2.3.0.
   ClickHouse user grants.
 - **Totals:** a range now counts every whole UTC hour it touches, so a total can differ from the one 2.5.0 showed.
 
+## From 2.12.0 to 2.15.0 {#from-2-12-0}
+
+There is no 2.13 or 2.14: go from 2.12.0 to 2.15.0 directly.
+
+- **Fleet:** check out `v2.15.0` in the Fleet checkout first, then upgrade as usual. Each PoP now leaves DNS before it restarts, which adds
+  about 6 minutes per PoP. See [PoPs leave DNS](../operations/fleet-engine.md#pops-leave-dns).
+- **Database:** three migrations add one setting and a few columns.
+- **ClickHouse:** one migration adds the key exchange to stored requests and an hourly table for the TLS dashboard. The dashboard fills
+  from the upgrade on.
+- **Request metrics rise.** Since 2.11.0 Prometheus missed the requests of domains that keep every log row. Request rates in Grafana
+  go up after the upgrade although the traffic is the same. Compare them with the usage page, and adjust alert limits you set yourself.
+- **Signing key:** if `EDGE_ARTIFACT_SIGNING_KEY` is missing or equals `APP_KEY`, the installation keeps working and shows a warning.
+  See [Leave a key shared with `APP_KEY`](../operations/signing-key-rotation.md#shared-key).
+- **Origins:** saved origins keep their certificate setting and use both key exchanges, as before. New origins in the panel verify the certificate.
+- **Key exchange of one origin:** an edge that still runs 2.12.0 ignores this setting. Upgrade the edges before you depend on it.
+- **Encryption between hosts:** nothing changes until you run `cdnfoundry-fleet network apply --encrypt on`.
+- **Manual Compose:** services have a read-only root file system and a process limit now. If you mount your own files or add a plugin in
+  a service, compare your `compose.override.yml` with [Container filesystems](../reference/services-and-ports.md#container-filesystems).
+- **New alerts** run on trial: they are visible in Grafana and notify nobody until you
+  [turn them on](../operations/grafana.md#trial-alerts).
+
 ## From 2.11.0 to 2.12.0 {#from-2-11-0}
 
 - **DNS-only hosts:** a host with the `dns` role now runs a small agent that sets up its transfer key and zones. The
