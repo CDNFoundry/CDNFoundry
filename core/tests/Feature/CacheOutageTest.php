@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\DnsCluster;
 use App\Models\Domain;
 use App\Models\User;
 use Illuminate\Cache\RateLimiter;
@@ -20,7 +21,7 @@ class CacheOutageTest extends TestCase
         parent::setUp();
         // Nothing listens on these ports. The stores are the ones production uses with CACHE_STORE=redis.
         $gone = ['host' => '127.0.0.1', 'port' => 1, 'max_retries' => 0];
-        config(['database.redis.cache' => [...config('database.redis.cache'), ...$gone], 'database.redis.default' => [...config('database.redis.default'), ...$gone],
+        config(['database.redis.client' => 'predis', 'database.redis.cache' => [...config('database.redis.cache'), ...$gone], 'database.redis.default' => [...config('database.redis.default'), ...$gone],
             'cache.default' => 'resilient', 'cache.limiter' => 'limits']);
         $this->app->forgetInstance('redis');
         Cache::clearResolvedInstances();
@@ -49,6 +50,10 @@ class CacheOutageTest extends TestCase
         config(['queue.default' => 'redis']);
         $this->app->forgetInstance('queue');
         $this->app->forgetInstance('queue.connection');
+        // A saved record is queued only for an enabled DNS cluster, which an installation without DNS settings in its environment lacks.
+        DnsCluster::query()->delete();
+        DnsCluster::query()->create(['name' => 'dns-1', 'location' => 'x', 'enabled' => true, 'api_url' => 'http://pdns.test', 'api_key' => 'k', 'server_id' => 'localhost',
+            'nameservers' => [['hostname' => 'ns1.cdnf.test'], ['hostname' => 'ns2.cdnf.test']], 'capacity_zones' => 1000]);
         $this->actingAs(User::factory()->create(['type' => 'admin']));
         $domain = Domain::query()->create(['name' => 'queue.example.test', 'display_name' => 'Queue', 'lifecycle_state' => 'active', 'revision' => 1, 'nameservers_verified_at' => now()]);
 
