@@ -35,7 +35,7 @@ func renewalDue(notBefore, notAfter, now time.Time) bool {
 	return !now.Before(notBefore.Add(notAfter.Sub(notBefore) * 2 / 3))
 }
 
-// renewIdentityIfDue renews the identity over mTLS when it is due, and finishes
+// renewIdentityIfDue renews the identity over mTLS when it is due or when control signs with another authority, and finishes
 // a renewal that an earlier pass or process left unproven. The old certificate
 // stays in identity.json until the new one has authenticated.
 func (c *client) renewIdentityIfDue(now time.Time) error {
@@ -48,7 +48,7 @@ func (c *client) renewIdentityIfDue(now time.Time) error {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		notBefore, notAfter, err := c.identityValidity()
-		if err != nil || !renewalDue(notBefore, notAfter, now) {
+		if err != nil || (!renewalDue(notBefore, notAfter, now) && !c.identityFromOtherAuthority()) {
 			return err
 		}
 		request, key, err := certificateRequest(c.id.EdgeID)

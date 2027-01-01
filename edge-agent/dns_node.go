@@ -49,6 +49,7 @@ func (c *client) runDNSNode(ctx context.Context) {
 // be pulled is part of the report, not a failure of the pass.
 func (c *client) syncDNSNode() error {
 	c.syncControlAddresses()
+	c.syncIdentityAuthorities()
 	report := c.syncDNS()
 	var answer struct{}
 	return c.request("POST", "/edge/v1/dns/heartbeat", map[string]any{"agent_version": version, "dns": report}, &answer, true)

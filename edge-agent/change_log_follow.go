@@ -69,7 +69,7 @@ func (c *client) configureChangeLog() error {
 	if len(hubs) == 0 {
 		return nil
 	}
-	roots, err := loadIdentityCA(required("EDGE_IDENTITY_CA_CERTIFICATE"))
+	roots, err := c.identityRoots(required("EDGE_IDENTITY_CA_CERTIFICATE"))
 	if err != nil {
 		return err
 	}
@@ -119,11 +119,11 @@ func (c *client) resumePosition() {
 	}
 }
 
-// prepareSources builds the hub clients, and rebuilds them when the identity certificate or the control
-// address list changed, so a renewed certificate is used on the next request.
+// prepareSources builds the hub clients, and rebuilds them when the identity certificate, the identity authorities or the
+// control address list changed, so a renewed certificate is used on the next request.
 func (c *client) prepareSources() error {
 	f := &c.changeLog
-	sum := sha256.Sum256([]byte(c.id.Certificate + "|" + c.controlRoute.Checksum))
+	sum := sha256.Sum256([]byte(c.id.Certificate + "|" + c.controlRoute.Checksum + "|" + c.identityAuthoritiesChecksum()))
 	key := hex.EncodeToString(sum[:])
 	if f.builtFor == key {
 		return nil
@@ -131,6 +131,9 @@ func (c *client) prepareSources() error {
 	certificate, err := tls.X509KeyPair([]byte(c.id.Certificate), []byte(c.id.PrivateKey))
 	if err != nil {
 		return err
+	}
+	if held := c.heldIdentityAuthorities(); held != nil {
+		f.roots = held.pool
 	}
 	f.sources = f.sources[:0]
 	for _, hub := range f.hubs {

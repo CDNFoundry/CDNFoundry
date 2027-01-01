@@ -133,6 +133,8 @@ type client struct {
 	renewalRetryAt                     time.Time
 	controlRoute                       controlState
 	controlLoaded                      bool
+	authorities                        *identityAuthorities
+	authoritiesLoaded                  bool
 	controlDialed                      string
 	seedAddresses                      []string
 	telemetryURL                       string
@@ -1186,6 +1188,7 @@ func (c *client) sync() error {
 		}
 	}
 	c.syncControlAddresses()
+	c.syncIdentityAuthorities()
 	policyChanged, err := c.syncOriginPolicy()
 	if err != nil {
 		return err
