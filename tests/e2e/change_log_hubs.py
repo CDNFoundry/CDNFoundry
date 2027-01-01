@@ -10,7 +10,10 @@ network with generated keys. With `--store off` (the default) the control plane 
 2. with both hubs stopped, delivery continues through the control region (a hub outage only adds latency);
 3. a hub whose cached segment was altered on disk is refused by a fresh agent, which gets the log from the control
    region and records nothing unverified;
-4. a hub's own state shows only verified sequences and the control plane records them.
+4. a hub's own state shows only verified sequences and the control plane records them;
+5. the authority behind the identities is replaced, and changed back halfway, while changes keep arriving through the
+   hubs: no host enrols again, an agent of the last release that cannot follow is named, and one that was off the whole
+   time is the only one that loses its identity.
 
 Needs the control image (CDNF_CORE_IMAGE) with its vendor volume (CDNF_CORE_VENDOR_VOLUME) and the pinned images of
 compose.prod.yml. Nothing is persisted.
@@ -31,6 +34,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CORE_IMAGE = os.environ.get("CDNF_CORE_IMAGE", "cdnfoundry-dev-core:latest")
 VENDOR_VOLUME = os.environ.get("CDNF_CORE_VENDOR_VOLUME", "cdnfoundry-dev_core-vendor")
 RUNTIME_IMAGE = os.environ.get("CDNF_E2E_RUNTIME_IMAGE", "alpine:latest")
+# An agent from before hosts could follow a replacement of the identity authority.
+OLDER_AGENT_TAG = os.environ.get("CDNF_E2E_OLDER_AGENT_TAG", "v2.12.0")
 GO_IMAGE = os.environ.get("CDNF_E2E_GO_IMAGE", "golang:1.26")
 RUN = secrets.token_hex(4)
 NETWORK = f"cdnf-e2e-hubs-{RUN}"
@@ -77,11 +82,11 @@ def main() -> None:
         "APP_ENV": "local", "APP_DEBUG": "false", "APP_KEY": APP_KEY, "APP_URL": "https://edge-control:8443", "DB_CONNECTION": "pgsql", "DB_HOST": DATABASE,
         "DB_PORT": "5432", "DB_DATABASE": "cdnf", "DB_USERNAME": "cdnf", "DB_PASSWORD": DB_PASSWORD, "CACHE_STORE": "array", "SESSION_DRIVER": "array",
         "QUEUE_CONNECTION": "sync", "LOG_CHANNEL": "stderr", "EDGE_ARTIFACT_SIGNING_KEY": SIGNING_KEY,
-        "EDGE_IDENTITY_CA_CERTIFICATE": "/work/ca.crt", "EDGE_IDENTITY_CA_PRIVATE_KEY": "/work/ca.key", "EDGE_PROXY_SECRET_FILE": "/work/edge-proxy-secret.conf",
+        "EDGE_IDENTITY_CA_CERTIFICATE": "/work/identity-ca.crt", "EDGE_IDENTITY_CA_PRIVATE_KEY": "/work/identity-ca.key",
+        "EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY": "/work/identity-next-ca.key", "EDGE_IDENTITY_ISSUER": "current", "EDGE_PROXY_SECRET_FILE": "/work/edge-proxy-secret.conf",
         "OBJECT_STORE_ENABLED": "true" if store_on else "false", "OBJECT_STORE_ENDPOINT": f"http://{STORE}:8333" if store_on else "",
         "OBJECT_STORE_ACCESS_KEY": ACCESS_KEY, "OBJECT_STORE_SECRET_KEY": SECRET_KEY,
     }
-    flags = [item for key, value in environment.items() for item in ("-e", f"{key}={value}")]
 
     with tempfile.TemporaryDirectory(prefix="cdnf-e2e-hubs-") as name:
         work = pathlib.Path(name)
@@ -90,6 +95,7 @@ def main() -> None:
         (work / "state").mkdir()
 
         def core(*arguments: str, entrypoint: str = "php", detach: bool = False, extra: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
+            flags = [item for key, value in environment.items() for item in ("-e", f"{key}={value}")]
             command = ["docker", "run", "--rm" if not detach else "-d", "--network", NETWORK, *flags, "-v", f"{ROOT / 'core'}:/app",
                        "--mount", f"type=volume,src={VENDOR_VOLUME},dst=/app/vendor,readonly", "-v", f"{work}:/work:ro", "--tmpfs", "/app/storage:mode=1777",
                        "--tmpfs", "/app/bootstrap/cache:mode=1777", "--tmpfs", "/tmp:mode=1777", *extra, "--entrypoint", entrypoint, CORE_IMAGE, *arguments]
@@ -115,12 +121,18 @@ def main() -> None:
             sh(*command)
         sh("openssl", "x509", "-req", "-in", str(work / "server.csr"), "-CA", str(work / "ca.crt"), "-CAkey", str(work / "ca.key"), "-set_serial", "100", "-days", "1",
            "-copy_extensions", "copy", "-out", str(work / "server.crt"))
+        (work / "identity-ca.crt").write_text((work / "ca.crt").read_text())
+        (work / "identity-ca.key").write_text((work / "ca.key").read_text())
         (work / "edge-proxy-secret.conf").write_text(f'fastcgi_param HTTP_X_EDGE_PROXY_SECRET "{PROXY_SECRET}";\n')
         for path in work.glob("*.key"):
             path.chmod(0o644)  # a disposable key readable by the containers' users
 
         sh("docker", "run", "--rm", "-v", f"{ROOT / 'edge-agent'}:/src:ro", "-v", "cdnf-e2e-gomod:/go/pkg/mod", "-v", f"{work / 'bin'}:/out", "-w", "/src", "-e", "CGO_ENABLED=0", GO_IMAGE,
            "go", "build", "-o", "/out/edge-agent", ".", timeout=600)
+        (work / "older").mkdir()
+        subprocess.run(f"git archive {OLDER_AGENT_TAG} edge-agent | tar -x -C {work / 'older'}", cwd=ROOT, shell=True, check=True)
+        sh("docker", "run", "--rm", "-v", f"{work / 'older' / 'edge-agent'}:/src:ro", "-v", "cdnf-e2e-gomod:/go/pkg/mod", "-v", f"{work / 'bin'}:/out", "-w", "/src", "-e", "CGO_ENABLED=0", GO_IMAGE,
+           "go", "build", "-buildvcs=false", "-o", "/out/older-agent", ".", timeout=600)
         sh("docker", "network", "create", "--internal", NETWORK)
         containers: list[str] = []
         try:
@@ -142,7 +154,7 @@ def main() -> None:
             containers.append(FPM)
             sh("docker", "run", "-d", "--name", NGINX, "--network", NETWORK, "--network-alias", "edge-control", "-v", f"{ROOT / 'core'}:/app:ro",
                "-v", f"{ROOT / 'docker/nginx/edge-control.conf'}:/etc/nginx/conf.d/edge-control.conf:ro", "-v", f"{work / 'server.crt'}:/run/secrets/edge-control-server.crt:ro",
-               "-v", f"{work / 'server.key'}:/run/secrets/edge-control-server.key:ro", "-v", f"{work / 'ca.crt'}:/run/secrets/edge-identity-ca.crt:ro",
+               "-v", f"{work / 'server.key'}:/run/secrets/edge-control-server.key:ro", "-v", f"{work / 'identity-ca.crt'}:/run/secrets/edge-identity-ca.crt:ro",
                "-v", f"{work / 'edge-proxy-secret.conf'}:/run/secrets/edge-proxy-secret.conf:ro", "nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7")
             containers.append(NGINX)
             wait(lambda: sh("docker", "exec", NGINX, "wget", "-q", "-O", "/dev/null", "--no-check-certificate", "https://127.0.0.1:8443/healthz", check=False).returncode == 0, "the control plane TLS listener")
@@ -153,7 +165,7 @@ def main() -> None:
                 data = json.loads(artisan(*arguments).stdout.strip().splitlines()[-1])
                 return data["edge_id"], data["bootstrap_token"]
 
-            def start(label: str, edge_id: str, token: str, *extra_env: str, hub: bool = False, state: pathlib.Path | None = None) -> str:
+            def start(label: str, edge_id: str, token: str, *extra_env: str, hub: bool = False, state: pathlib.Path | None = None, binary: str = "edge-agent") -> str:
                 state = state or work / "state" / label
                 state.mkdir(parents=True, exist_ok=True)
                 env = {"EDGE_CONTROL_URL": "https://edge-control:8443", "EDGE_CONTROL_CA_CERTIFICATE": "/work/ca.crt", "EDGE_IDENTITY_CA_CERTIFICATE": "/work/ca.crt", "EDGE_ID": edge_id,
@@ -161,7 +173,7 @@ def main() -> None:
                 container = f"cdnf-e2e-hubs-{label}-{RUN}"
                 sh("docker", "rm", "-f", container, check=False)
                 sh("docker", "run", "-d", "--name", container, "--network", NETWORK, "--network-alias", label, *[item for key, value in env.items() for item in ("-e", f"{key}={value}")],
-                   *extra_env, "-v", f"{work}:/work:ro", "-v", f"{work / 'bin' / 'edge-agent'}:/usr/local/bin/edge-agent:ro", "-v", f"{state}:/state", "-v", f"{state.parent / (label + '-cache')}:/hubcache",
+                   *extra_env, "-v", f"{work}:/work:ro", "-v", f"{work / 'bin' / binary}:/usr/local/bin/edge-agent:ro", "-v", f"{state}:/state", "-v", f"{state.parent / (label + '-cache')}:/hubcache",
                    "--tmpfs", "/runtime", RUNTIME_IMAGE, "/usr/local/bin/edge-agent", *(["--hub"] if hub else []))
                 if container not in containers:
                     containers.append(container)
@@ -230,6 +242,72 @@ def main() -> None:
             assert '"source":"control"' in fresh_log
             document = json.loads(sh("docker", "exec", fresh, "cat", "/state/change-log-position.json").stdout)
             assert document["sequence"] == head and document["digest"] == scalar("SELECT digest FROM change_log_segments ORDER BY last_sequence DESC LIMIT 1")
+            # 5. Replace the identity authority under load: two hubs, a current agent, an agent of the last release, and one that is switched off.
+            def authorities() -> dict:
+                return json.loads(artisan("cdnf:edge-identity:status").stdout.strip().splitlines()[-1])
+
+            def deploy(issuer: str, *certificates: str) -> None:
+                """One step, as Fleet deploys it: the files change, then the application and the identity listener restart."""
+                environment["EDGE_IDENTITY_ISSUER"] = issuer
+                (work / "identity-ca.crt").write_text("".join((work / f"{name}.crt").read_text() for name in certificates))
+                sh("docker", "rm", "-f", FPM)
+                core("-F", entrypoint="php-fpm", detach=True, extra=("--name", FPM, "--network-alias", "core-fpm", "--user", "root"))
+                sh("docker", "restart", "-t", "2", NGINX)
+
+            def still_delivers(name: str, *agents: str) -> None:
+                head = compile_domain(name)
+                wait(lambda: all(agent_position(a) >= head for a in agents), f"{name} to reach every agent", 120)
+
+            sh("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=E2E Edge Identity CA next", "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+               "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", str(work / "next.key"), "-out", str(work / "next.crt"))
+            (work / "next.key").chmod(0o644)
+            older_id, older_token = enrol("pop-older", False)
+            older = start("agent-older", older_id, older_token, "-e", f"EDGE_HUBS={hub_list}", binary="older-agent")
+            still_delivers("before.example.test", agent, fresh, older)
+            identity = (work / "state" / "agent-1" / "identity.json").read_bytes()
+            sh("docker", "stop", fresh)
+            registered = scalar("SELECT string_agg(name || registered_at, ',' ORDER BY name) FROM edges")
+
+            (work / "identity-next-ca.key").write_text((work / "next.key").read_text())
+            (work / "identity-next-ca.key").chmod(0o644)
+            deploy("current", "ca", "next")
+            wait(lambda: authorities()["not_informed"] == ["pop-2", "pop-older"], "every running agent of this release to trust both authorities", 120)
+            assert authorities()["on_next"] == [] and (work / "state" / "agent-1" / "identity.json").read_bytes() == identity, "trusting a second authority changes no identity"
+            # The last release knows nothing of this and keeps working; once updated it follows without enrolling.
+            still_delivers("announced.example.test", agent, older)
+            older = start("agent-older", older_id, "", "-e", f"EDGE_HUBS={hub_list}")
+            wait(lambda: authorities()["not_informed"] == ["pop-2"], "the updated agent to trust both authorities", 120)
+
+            moving = ["hub-a", "hub-b", "pop-1", "pop-older"]
+            deploy("next", "ca", "next")
+            wait(lambda: authorities()["on_next"] == moving, "every running host to hold an identity from the next authority", 180)
+            still_delivers("moved.example.test", agent, older)
+            # Halfway, the operator goes back, and then forward again.
+            deploy("current", "ca", "next")
+            wait(lambda: authorities()["on_next"] == [], "every host to return to the current authority", 180)
+            still_delivers("returned.example.test", agent, older)
+            deploy("next", "ca", "next")
+            wait(lambda: authorities()["on_next"] == moving, "every host to move again", 180)
+
+            (work / "identity-ca.key").write_text((work / "next.key").read_text())
+            (work / "identity-next-ca.key").unlink()
+            deploy("current", "next")
+            wait(lambda: not set(authorities()["not_informed"]) & set(moving), "every running host to drop the old authority", 180)
+            still_delivers("finished.example.test", agent, older)
+            # With only the next authority left, hubs and agents still accept each other.
+            # An agent logs its source when it changes, so the last entry names the one in use. A hub that was missed once is asked again within minutes.
+            wait(lambda: all(re.findall(r'"change_log_source_changed".*?"source":"(\w+)', logs(container))[-1] == "hub" for container in (agent, older)), "delivery through a hub", 400)
+            final = {host["name"]: host["authority"] for host in authorities()["hosts"]}
+            assert final == {**dict.fromkeys(moving, "current"), "pop-2": None}, final
+            sh("docker", "start", fresh)
+            time.sleep(12)
+            stuck = agent_position(fresh)
+            head = compile_domain("after.example.test")
+            wait(lambda: agent_position(agent) >= head, "the last change to reach the moved agent", 90)
+            time.sleep(10)
+            assert agent_position(fresh) == stuck < head, "a host that was off the whole time has to be enrolled again"
+            assert all("identity_authorities_rejected" not in logs(c) for c in (agent, older, hubs["hub-a"][2], hubs["hub-b"][2]))
+            assert scalar("SELECT string_agg(name || registered_at, ',' ORDER BY name) FROM edges") == registered, "no host enrolled again"
             if store_on:
                 # The store really holds the log: its head names the newest segment, read through the filer of the store itself.
                 stored = json.loads(sh("docker", "exec", STORE, "wget", "-q", "-O", "-", "http://127.0.0.1:8888/buckets/cdnfoundry-change-log/head.json").stdout)
