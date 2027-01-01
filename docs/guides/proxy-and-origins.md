@@ -89,16 +89,50 @@ curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/dns/records/$RECORD_ID/origin" \
 </template>
 </DocTabs>
 
-::: warning Origin TLS verification is off by default
-A new origin stores `verify_tls: false`. HTTPS without verification encrypts the
-connection but does not authenticate the origin, so a network attacker between
-the edge and your server can impersonate or intercept it. Set `verify_tls` to
-`true` and give an `sni` your origin's certificate covers to turn verification
-on. An explicit value is always kept, an origin saved before this default keeps
-the behavior it had, and the scheduled health check follows the same setting.
-Destination checks apply in both modes. Only origin connections are affected:
-control, agent, ACME, telemetry, DNS and backup connections always verify.
+### Verify the origin's certificate
+
+With verification on, the edge connects only to a server that proves it is yours: its certificate must be valid
+today, cover the TLS server name, and come from an authority the edges trust. Without it the connection is
+encrypted, but anyone who can sit between the edge and your server can pretend to be your server.
+
+**In the panel, a new HTTPS origin starts with verification on.** When you save it, one edge tests the certificate
+first. For example, you proxy `shop.example.com` to a server whose certificate is for `www.example.org`. The form
+stays open and says: *The certificate of your server is not for shop.example.com, it is for www.example.org.* No
+visitor has met an error.
+
+| The form says | Do this |
+| --- | --- |
+| The certificate expired | Renew it on the server |
+| The certificate is not valid yet | Correct the clock of the server, or wait for the start date |
+| The certificate is not for this name | Enter a name it covers as **TLS server name (SNI)**, or install one for this name |
+| It is not from an authority the edges trust | Install a certificate from a public authority, with its full chain. A self-signed certificate also shows this |
+
+Then save again: the form tests again. To use a self-signed certificate, turn **Verify origin TLS** off for that
+origin.
+
+- Only a certificate problem holds the form. When no edge can test, the server does not answer, or the answer
+  takes longer than 45 seconds, the origin is saved with the setting you chose.
+- An origin you saved earlier keeps its setting. To find the ones that are not verified, open the filter of the
+  **DNS records** list and choose **Origin certificate not verified**, which also shows their number. Run **Test
+  origin** on one, then open **Origin health**: **Certificate** says whether verification would pass.
+- Scheduled health checks and origin pools follow the same setting.
+
+::: warning The API keeps its default
+Without `verify_tls`, a new origin is stored with `verify_tls: false`, as before. The answer then carries a
+notice, and the same applies to each origin of a pool:
+
+```json
+"meta": {"notices": [{"code": "origin_certificate_not_verified",
+                      "message": "...", "fields": ["origin.verify_tls"]}]}
+```
+
+Send `verify_tls` as `true` or `false` and the notice goes away. The API does not wait for a certificate test, so
+run [Test the origin](#_2-test-the-origin) after a change. The bulk record request stores the same default and
+gives no notice.
 :::
+
+Destination checks apply with verification on and off. Only origin connections have this setting: control, agent,
+ACME, telemetry, DNS and backup connections always verify.
 
 **Expected result:** the record shows as proxied. CDNFoundry raises the domain
 revision and queues an edge update. The control plane resolves and validates the
@@ -113,7 +147,7 @@ destination before it saves, so an unsafe origin is refused at this step.
 | `port` | One of the [allowed ports](#allowed-origin-ports) |
 | `host_header` | Required. The `Host` value sent to the origin, up to 253 characters. On a [proxied wildcard](../reference/dns-records.md#proxied-wildcards), the record name `*.example.com` sends the name the visitor asked for |
 | `sni` | Required for verified HTTPS, up to 253 characters |
-| `verify_tls` | Verify the origin certificate chain, host name, dates and SNI when the scheme is HTTPS. Omitted on create it is `false`; omitted on update the stored value is kept |
+| `verify_tls` | Verify the origin certificate chain, host name, dates and SNI when the scheme is HTTPS. Omitted on create through the API it is `false`; omitted on update the stored value is kept |
 | `connect_timeout_ms` | 100 to 10,000 ms |
 | `response_timeout_ms` | 500 to 60,000 ms |
 | `retry_count` | 0 to 2 |
@@ -235,6 +269,8 @@ How a test works:
   The response timeout covers the whole DNS, HTTP, and TLS operation.
 - HTTPS reports `tls_result=verified` only when certificate verification is on.
   Otherwise it reports `unverified`.
+- With verification on or off, an HTTPS test also reports what verification finds as `certificate`: `valid`,
+  `expired`, `not_yet_valid`, `wrong_name`, `unknown_issuer`, or `invalid`, with the end date and up to five names.
 - Dispatch and delivery recheck permission, lifecycle, and configuration.
   Obsolete pending tasks are cancelled. Retries keep their recipients.
 - Delivery claims an exclusive lease of at most 60 seconds, bounded by the

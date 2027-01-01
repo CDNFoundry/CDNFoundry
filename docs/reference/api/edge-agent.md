@@ -280,5 +280,11 @@ enabled and `unverified` when disabled; failed probes retain the existing
 failure-reason protocol. No new task field is required, but the corrected
 runtime behavior requires upgrading the agent image.
 
+The result of an HTTPS origin test may carry three optional fields, whether or not verification is on:
+`certificate` (`valid`, `expired`, `not_yet_valid`, `wrong_name`, `unknown_issuer`, or `invalid`),
+`certificate_expires_at`, and `certificate_names` with at most five names. An agent from an earlier release does
+not send them, and the control plane then shows no certificate result. A task with `candidate: true` tests an
+origin that is being added in the panel and has no record yet.
+
 This protocol is operator-internal. Do not expose it through the normal control
 hostname or reuse a user API token.

@@ -94,8 +94,11 @@ Details: [TLS and cache](tls-and-cache.md#https-serves-the-bootstrap-certificate
 2. Check the SNI and `Host` header values separately.
 3. Remember that an origin that resolves to a blocked address is rejected on
    purpose.
+4. For a TLS failure, open **Origin health** in the record's row menu and read **Certificate**. It tells an
+   expired certificate, a wrong name, and an unknown authority apart.
 
-**Fix:** correct the origin address or its TLS settings, then test again.
+**Fix:** correct the origin address or its TLS settings, then test again. What to do for each certificate problem:
+[Verify the origin's certificate](../guides/proxy-and-origins.md#verify-the-origin-s-certificate).
 Details: [Edge and origin](edge-and-origin.md#origin-test-fails).
 
 ## An upload is refused

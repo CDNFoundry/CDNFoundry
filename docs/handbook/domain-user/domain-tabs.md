@@ -49,6 +49,14 @@ value, and choose **Create**. Set **Mode** to *Proxied* on an A, AAAA, or CNAME
 record and give the **Origin server**, or to *Geo-DNS* to answer by location.
 Both modes are offered only once the nameservers are verified.
 
+**Save a proxied HTTPS origin:** **Verify origin TLS** is on for a new origin. After **Create**, the form says
+*Testing the certificate of your server from an edge* and saves by itself when the test passes. If the certificate
+has a problem, the form stays open and names it under the switch. What each message means:
+[Verify the origin's certificate](../../guides/proxy-and-origins.md#verify-the-origin-s-certificate).
+
+**Find origins that are not verified:** open the filter above the list and choose **Origin certificate not
+verified**. The number beside it counts the records whose origin or backup uses HTTPS without verification.
+
 **Add a wildcard record:** when an administrator has turned wildcard records on,
 give the name `*`, or `*.shop` for the names below `shop`. It answers every such
 name that has no record of its own, and its **Mode** is *DNS only*, *Geo-DNS*, or
@@ -63,7 +71,8 @@ keeps answering and can be deleted. Rules:
 
 Each row's menu holds **Test origin**, **Test backup**, **Origin health**,
 **Preview** (for Geo-DNS answers), and **Delete**. **Origin health** also shows
-how long a failing origin has been down, and its recent down times. See
+how long a failing origin has been down, its recent down times, and, after a test
+of an HTTPS origin, whether its **Certificate** passes verification. See
 [How long an origin has been down](../../guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
 
 After you save, the **Latest change** card on the Overview counts DNS targets
@@ -90,7 +99,9 @@ domain still has a pool.
 | **Changed** | When the pool was last saved |
 
 1. Choose **Add pool**, give a **Name**, and add the origins.
-2. Optionally set **Steering** and **Health check**, then **Add pool**.
+2. Optionally set **Steering** and **Health check**, then **Add pool**. **Verify the
+   certificate** is on for a new origin, and the certificates are tested before the
+   pool is saved, as for a record.
 3. On **DNS records**, open a proxied record's menu, choose **Load balancing**,
    and choose the **Default pool**. **Load balancing** shows on a proxied record
    when the domain has a pool, or while the record still uses one.
