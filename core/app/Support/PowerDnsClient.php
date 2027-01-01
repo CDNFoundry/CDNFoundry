@@ -72,7 +72,7 @@ class PowerDnsClient
             ->map(fn (array $rrset): array => ['name' => $rrset['name'], 'type' => $rrset['type'], 'changetype' => 'DELETE', 'records' => []]);
         $replacements = collect($rrsets)->map(fn (array $rrset): array => [...$rrset, 'changetype' => 'REPLACE']);
 
-        $patched = $request->patch("/api/v1/servers/{$cluster->server_id}/zones/$zoneId", [
+        $patched = $this->writer($cluster, $deletes->count() + $replacements->count())->patch("/api/v1/servers/{$cluster->server_id}/zones/$zoneId", [
             'rrsets' => $deletes->concat($replacements)->values()->all(),
         ]);
         if ($patched->status() === 422) {
@@ -111,7 +111,7 @@ class PowerDnsClient
                 $nextDeletes = collect($rrsets)->reject(fn (array $rrset): bool => collect($previousRrsets)->contains(fn (array $previous): bool => $previous['name'] === $rrset['name'] && $previous['type'] === $rrset['type']))
                     ->map(fn (array $rrset): array => ['name' => $rrset['name'], 'type' => $rrset['type'], 'changetype' => 'DELETE', 'records' => []]);
                 $restore = collect($previousRrsets)->map(fn (array $rrset): array => [...$rrset, 'changetype' => 'REPLACE']);
-                $request->patch("/api/v1/servers/{$cluster->server_id}/zones/$zoneId", ['rrsets' => $nextDeletes->concat($restore)->values()->all()])->throw();
+                $this->writer($cluster, $nextDeletes->count() + $restore->count())->patch("/api/v1/servers/{$cluster->server_id}/zones/$zoneId", ['rrsets' => $nextDeletes->concat($restore)->values()->all()])->throw();
                 $restored = $request->get("/api/v1/servers/{$cluster->server_id}/zones/$zoneId")->throw()->json('rrsets');
                 if (! is_array($restored) || ! self::sameRrsets($previousRrsets, $restored, $nextDeletes->all())) {
                     throw new RuntimeException('Prior PowerDNS RRsets did not return after rollback.');
@@ -139,7 +139,8 @@ class PowerDnsClient
         $deletes = collect($previousRrsets)
             ->reject(fn (array $rrset): bool => $nextKeys->has($rrset['name'].'|'.$rrset['type']))
             ->map(fn (array $rrset): array => ['name' => $rrset['name'], 'type' => $rrset['type'], 'changetype' => 'DELETE', 'records' => []]);
-        $create = fn () => $request->post($base, ['name' => $zone.'.', 'kind' => 'Native', 'soa_edit_api' => self::SOA_EDIT, 'rrsets' => $rrsets]);
+        $writer = $this->writer($cluster, $deletes->count() + count($rrsets));
+        $create = fn () => $writer->post($base, ['name' => $zone.'.', 'kind' => 'Native', 'soa_edit_api' => self::SOA_EDIT, 'rrsets' => $rrsets]);
 
         $created = false;
         $written = null;
@@ -152,7 +153,7 @@ class PowerDnsClient
             }
         }
         if ($written === null) {
-            $written = $request->patch("$base/$zoneId", ['rrsets' => $deletes->concat(collect($rrsets)->map(fn (array $rrset): array => [...$rrset, 'changetype' => 'REPLACE']))->values()->all()]);
+            $written = $writer->patch("$base/$zoneId", ['rrsets' => $deletes->concat(collect($rrsets)->map(fn (array $rrset): array => [...$rrset, 'changetype' => 'REPLACE']))->values()->all()]);
             if ($written->status() === 404) {
                 $written = $create();
                 $created = $written->successful();
@@ -317,11 +318,32 @@ class PowerDnsClient
         }
     }
 
+    /**
+     * Sends record sets once, with time in proportion to their number. PowerDNS keeps writing after a client gives up, so sending
+     * the same record sets again at once makes both writes insert their rows and the zone holds records twice. A write that fails
+     * here is repeated by the job, after its pause and with a read-back that restores the previous state if anything differs.
+     */
+    private function writer(DnsCluster $cluster, int $rrsets): PendingRequest
+    {
+        return $this->client($cluster)->timeout(self::writeSeconds($rrsets));
+    }
+
+    /** One second for each 100 record sets, from 10 seconds up to 90, which leaves the 120-second job time to read the zone back. */
+    public static function writeSeconds(int $rrsets): int
+    {
+        return min(90, 10 + intdiv($rrsets, 100));
+    }
+
     private function request(DnsCluster $cluster): PendingRequest
+    {
+        return $this->client($cluster)->timeout(10)->retry(2, 100, throw: false);
+    }
+
+    private function client(DnsCluster $cluster): PendingRequest
     {
         // The primary's API is reachable only on the private control network.
         return Http::baseUrl(rtrim($cluster->api_url, '/'))
             ->withHeader('X-API-Key', $cluster->api_key)->acceptJson()->asJson()
-            ->connectTimeout(2)->timeout(10)->retry(2, 100, throw: false);
+            ->connectTimeout(2);
     }
 }
