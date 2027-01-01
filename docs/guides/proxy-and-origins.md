@@ -576,7 +576,7 @@ after one origin failure.
 
 ## Proxy defaults
 
-Domain proxy settings cover: enablement, HTTPS redirect, HTTP versions (`1.1`,
+Domain proxy settings cover: enablement, HTTPS redirect, [HSTS](tls.md#hsts), HTTP versions (`1.1`,
 `2`), retry count, diagnostic headers, the [language of the error pages](#show-the-pages-in-the-language-of-a-country), and an
 optional maintenance response. Platform `proxy_defaults`
 fill any value the domain does not set. In the panel, choose **Proxy defaults** on

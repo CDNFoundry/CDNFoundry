@@ -127,6 +127,54 @@ ChaCha20.
 The list is the same on every edge, and there is nothing to set. To see what your visitors really use, open
 [TLS posture](../reference/grafana/tls-posture.md).
 
+## Keep browsers on HTTPS (HSTS) {#hsts}
+
+The [HTTPS redirect](proxy-and-origins.md#proxy-defaults) moves a visitor from `http://` to `https://`, but the very first
+request still travels unprotected. Somebody on the same Wi-Fi could answer it. HSTS closes that gap: your site sends one header, and
+the browser remembers for a while to use only HTTPS.
+
+For example, you choose **1 week** for `shop.example.com`. A visitor comes on Monday. On Wednesday they type `shop.example.com`,
+and the browser opens `https://shop.example.com` without asking over plain HTTP first.
+
+**Browsers remember it.** If HTTPS stops working, these visitors cannot open the site until the time is over, and you cannot shorten
+it for them. That is why you go one step at a time.
+
+**You need:** the HTTPS redirect, and a valid certificate for every proxied hostname of the domain.
+
+<div class="steps">
+
+1. Open the domain, then **Delivery → Proxy settings**. Turn on **Redirect HTTP to HTTPS** if it is off.
+2. Under **HTTPS only (HSTS)** choose **5 minutes (test)** and save.
+3. Open every hostname of the domain in a browser. A mistake now lasts five minutes.
+4. Choose **1 week**. After a quiet week, choose **1 year**.
+
+</div>
+
+**How you know it took effect:** `curl -sI https://shop.example.com` shows
+`strict-transport-security: max-age=300`. Over `http://` the header is never sent.
+
+**Include every subdomain** adds `includeSubDomains`. It also covers names that are not on this platform, such as
+`printer.example.com` in your office. Any of them without HTTPS can no longer be opened, so list your subdomains first.
+
+**To turn it off,** choose **Off**. The edges then send `max-age=0`, and each browser forgets HSTS at its next visit over HTTPS.
+Keep HTTPS working until your last step has passed: one week, or one year. For the same reason you cannot turn off the redirect or
+set the TLS mode to **Disabled** while HSTS is on.
+
+| You see | Meaning |
+| --- | --- |
+| HSTS needs a valid certificate for every proxied hostname | Look at **TLS** on the domain page. A new certificate may still be on its way |
+| Choose 5 minutes (test) first | Steps cannot be skipped |
+| HSTS needs the HTTPS redirect | Turn on the redirect in the same form, or turn HSTS off first |
+
+- A [header rule](request-rules.md) of yours that sets or removes `Strict-Transport-Security` wins over this setting. The **Add
+  security headers** preset writes such a rule.
+- With a step chosen, the edge replaces the header your own server sends. With **Off**, the header of your server stays.
+- **The preload list** is a list of domains that browsers ship with, so even the first visit uses HTTPS. CDNFoundry never adds
+  `preload`. Leaving the list takes months, so ask for it only when every subdomain will have HTTPS for good.
+
+In the API, send `hsts` (`off`, `five_minutes`, `one_week`, `one_year`) and `hsts_subdomains` in
+`PATCH /api/domains/{domain}/proxy`. A request without them keeps the choice.
+
 ## Managed certificates
 
 Managed issuance requires all of the following:
