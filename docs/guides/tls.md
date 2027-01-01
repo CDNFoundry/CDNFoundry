@@ -124,7 +124,10 @@ one, so traffic recorded today cannot be opened later with a stolen certificate 
 `AES128-SHA` still connects. A visitor that puts ChaCha20 first, usually a phone without AES instructions, gets
 ChaCha20.
 
-The list is the same on every edge, and there is nothing to set. To see what your visitors really use, open
+The hybrid key exchange also protects against a future quantum computer. It is optional: a visitor that does not know it
+gets a classic one. See [Post-quantum key exchange](../operations/key-exchange.md), also to turn it off.
+
+There is nothing else to set. To see what your visitors really use, open
 [TLS posture](../reference/grafana/tls-posture.md).
 
 ## Keep browsers on HTTPS (HSTS) {#hsts}

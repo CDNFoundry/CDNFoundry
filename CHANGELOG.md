@@ -25,6 +25,12 @@ single source of truth; `make version-check` enforces it.
   in three steps, without enrolling a host again. It waits for every host, names the ones that are behind, and can go back until the last
   step. See [Replace the identity authority](docs/operations/identity-authority.md).
 
+- **The post-quantum key exchange is optional in every direction.** Edges, hubs, the control plane, and the panels offer it beside the classic
+  one, and every connection falls back by itself. `key-exchange` in Fleet turns it off for visitors, origins, internal connections, or the
+  panels, for the fleet or one host. See [Post-quantum key exchange](docs/operations/key-exchange.md).
+- **Old origins keep working with the longer first message.** An origin that fails because of the post-quantum key exchange is asked again
+  with the classic one, remembered for an hour, and named in its test result. Each origin also has a **Key exchange** setting. See
+  [Key exchange of an origin](docs/guides/proxy-and-origins.md#origin-key-exchange).
 - **Guided HSTS.** A domain can tell browsers to use only HTTPS: first for five minutes, then a week, then a year. It asks for working
   certificates first, can be turned off again, and is off for every existing domain. See [HSTS](docs/guides/tls.md#hsts).
 - **Alerts for misused identities and certificates.** Five new alerts: an edge identity used from a new address, a refused identity, an

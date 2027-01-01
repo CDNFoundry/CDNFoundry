@@ -490,7 +490,8 @@ The forms stand under headings. The page has forms for the [private network](nod
 links, renew keys, undo, turn off; **Encrypt data between hosts** sets
 [encryption](node-connections.md#encrypt-data-between-hosts) for a plan), [host network mode](edge-host-network.md) and HTTP/3 on an edge host, the
 [packet filter](fleet-engine.md#packet-filter), one [cache per PoP](peer-cache.md), and the
-[regional cache tier](cache-tier.md) (show it, add a host, remove a host). Changes that cut open
+[regional cache tier](cache-tier.md) (show it, add a host, remove a host). **Post-quantum key exchange** shows and changes the
+[key exchange](key-exchange.md) of each direction, for the fleet or one host. Changes that cut open
 connections ask you to type a word.
 
 ## Databases

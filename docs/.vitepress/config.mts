@@ -239,6 +239,7 @@ const operate = [
       { text: 'Scaling', link: '/operations/scaling' },
       { text: 'One cache per PoP', link: '/operations/peer-cache' },
       { text: 'Regional cache tier', link: '/operations/cache-tier' },
+      { text: 'Post-quantum key exchange', link: '/operations/key-exchange' },
       { text: 'Dedicated usage database', link: '/operations/usage-database' },
       { text: 'Remote PostgreSQL', link: '/operations/remote-databases' },
       { text: 'Protection from mistakes', link: '/operations/safeguards' },

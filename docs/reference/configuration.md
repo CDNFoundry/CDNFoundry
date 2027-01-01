@@ -536,6 +536,9 @@ The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-passwo
 | `EDGE_TIER_LISTEN` | cells | Addresses and ports of the tier listener inside the cell, comma separated. Set only on a tier host; without it a cell only asks. Fleet sets `8446,[::]:8446`, or the host's own addresses in host network mode |
 | `EDGE_TIER_LIST_DIR` | cells | Directory of `tier.json`, the list of tier hosts. Default `/run/cache-tier-list`. Read again every five seconds |
 | `EDGE_CACHE_TIER_REGIONS` | control | Regions with a cache tier, comma separated. A domain can choose one of them as its origin shield. Default empty, which hides the choice. Fleet sets it |
+| `EDGE_TLS_VISITORS` | cells | `classic` stops offering the post-quantum key exchange to visitors. Default `auto`, which offers both. Another value stops the cell at its start. Fleet sets it with `key-exchange set`. See [Post-quantum key exchange](../operations/key-exchange.md) |
+| `EDGE_TLS_ORIGINS` | cells, edge agent, origin probe | The same for connections to origins |
+| `EDGE_TLS_INTERNAL` | cells, edge agent, DNS agent, hub | The same for connections between edges, hubs, and the control plane |
 | `EDGE_AGENT_CPUS` | edge agent | CPU limit of the edge agent in production Compose. Default `1` |
 | `EDGE_AGENT_MEMORY` | edge agent | Memory limit of the edge agent in production Compose. Default `1g` |
 | `EDGE_GATEWAY_CPUS` | edge gateway | CPU limit of the edge gateway in production Compose. Default `2` |

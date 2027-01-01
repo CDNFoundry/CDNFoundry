@@ -138,6 +138,30 @@ ACME, telemetry, DNS and backup connections always verify.
 revision and queues an edge update. The control plane resolves and validates the
 destination before it saves, so an unsafe origin is refused at this step.
 
+### Key exchange of an origin {#origin-key-exchange}
+
+The edge and your server agree on a secret key at the start of each HTTPS connection. The edge offers two ways: the classic one that
+every server knows, and a post-quantum one that new servers know. **You do not need to do anything.** A server that only knows the
+classic one uses it.
+
+For example, your shop runs on a server from 2016. It answers with the classic key exchange, and visitors notice nothing. If an old
+firewall in front of it drops the longer first message, the edge connects again with the classic one by itself.
+
+| Key exchange | What the edge does |
+| --- | --- |
+| **Automatic** (the default) | Offers both and falls back to the classic one |
+| **Classic only** | Never offers the post-quantum one to this server |
+
+Choose **Classic only** when **Test origin** passes and visitors still see now and then a slow first request or a 502. In the panel,
+edit the record and set **Key exchange**. The backup origin has its own **Backup key exchange**, and each origin of a
+[pool](#origin-pools) has one. With the API, send `key_exchange`.
+
+After a test, **Origin health** can show **Key exchange: Classic only** with *Your server does not support the newer key exchange. The
+connection is still encrypted.* That is information, not an error. It goes away after the next test when the server was updated.
+
+An administrator can turn the post-quantum key exchange off for all origins of an edge. See
+[Post-quantum key exchange](../operations/key-exchange.md).
+
 ### Origin fields
 
 | Field | Rule |
@@ -148,6 +172,7 @@ destination before it saves, so an unsafe origin is refused at this step.
 | `host_header` | Required. The `Host` value sent to the origin, up to 253 characters. On a [proxied wildcard](../reference/dns-records.md#proxied-wildcards), the record name `*.example.com` sends the name the visitor asked for |
 | `sni` | Required for verified HTTPS, up to 253 characters |
 | `verify_tls` | Verify the origin certificate chain, host name, dates and SNI when the scheme is HTTPS. Omitted on create through the API it is `false`; omitted on update the stored value is kept |
+| `key_exchange` | `auto` (the default) or `classic`, for HTTPS. Omitted on update, the stored value is kept. Returned only when it is `classic`. See [Key exchange of an origin](#origin-key-exchange) |
 | `connect_timeout_ms` | 100 to 10,000 ms |
 | `response_timeout_ms` | 500 to 60,000 ms |
 | `retry_count` | 0 to 2 |
@@ -271,6 +296,8 @@ How a test works:
   Otherwise it reports `unverified`.
 - With verification on or off, an HTTPS test also reports what verification finds as `certificate`: `valid`,
   `expired`, `not_yet_valid`, `wrong_name`, `unknown_issuer`, or `invalid`, with the end date and up to five names.
+- When the TLS handshake ends before a certificate was judged, the test connects once more with the classic key exchange only. If that
+  works, the result is healthy and carries `key_exchange=classic_only`. See [Key exchange of an origin](#origin-key-exchange).
 - Dispatch and delivery recheck permission, lifecycle, and configuration.
   Obsolete pending tasks are cancelled. Retries keep their recipients.
 - Delivery claims an exclusive lease of at most 60 seconds, bounded by the

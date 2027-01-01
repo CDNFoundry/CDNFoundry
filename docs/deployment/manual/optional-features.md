@@ -38,6 +38,7 @@ Run `dc config --quiet` before you apply an override. Keep the override in your 
 | [Host network mode and HTTP/3](#host-network-and-http3) | Edge | Override, firewall |
 | [Shared cache per PoP](#peer-cache) | Edges of one PoP | Override, certificates, firewall |
 | [Regional cache tier](#cache-tier) | All edges, and control | Override, certificates, firewall |
+| [Classic key exchange only](../../operations/key-exchange.md#without-fleet) | Edge, control, hubs, DNS | Override |
 | [Packet filter](#packet-filter) | Edge, DNS | Override |
 | [Anycast health signal](#anycast) | Edge | `.env.prod` |
 | [Upload scanner and origin checks](#scanner-and-probe) | Edge | Profiles |

@@ -101,6 +101,17 @@ Details: [TLS and cache](tls-and-cache.md#https-serves-the-bootstrap-certificate
 [Verify the origin certificate](../guides/proxy-and-origins.md#verify-the-origin-certificate).
 Details: [Edge and origin](edge-and-origin.md#origin-test-fails).
 
+## Visitors behind one network cannot open any HTTPS site {#old-firewall}
+
+An old firewall can drop the first message of a connection when it is longer than one packet. The post-quantum key exchange makes it
+longer. The same visitors then also fail on other large sites.
+
+1. Set the key exchange of one edge to classic, as in [Turn it off or on](../operations/key-exchange.md#turn-it-off-or-on).
+2. Ask a visitor to try again at that edge.
+3. If it helps, keep the setting until that network updates its firewall. If not, set `inherit` again: the cause is another one.
+
+Origins with the same trouble need nothing: the edges [fall back by themselves](../operations/key-exchange.md#origins-that-fail).
+
 ## An upload is refused
 
 The site answers `403`, `415` or `503` to a file upload on a domain that uses upload scanning.
@@ -455,6 +466,8 @@ different menus. Check the condition before you suspect a fault:
 | **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
 | **Listed networks** row on a domain's **Protection** card | **Spamhaus DROP** and **Let domains act on listed networks** are on under **Platform settings → Public threat lists**. A domain keeps its choice while they are off |
 | **Matched in the last 7 days** in the **Listed networks** sheet | The domain has a saved choice |
+| **Key exchange** in a record's or a pool's origin | The origin's scheme is HTTPS |
+| **Key exchange** in **Origin health** | The last test reached the server only with the classic key exchange |
 | **Origin shield** in a domain's **Cache settings** | The operator runs a [regional cache tier](../operations/cache-tier.md), or the domain already chose a region |
 | **Virtual patches** row on a domain's **Protection** card | **Platform settings → Virtual patches** is on. A domain keeps its choice while the setting is off |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
