@@ -123,7 +123,7 @@ Pin immutable image tags and verify digests. Production services follow these ru
 - A service that must start as root adds back only `CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
   `SETGID`, and `SETUID`, so it can prepare its data and drop privileges. A service
   that binds port 53, 80, or 443 also adds `NET_BIND_SERVICE`.
-- Services use read-only root filesystems where supported, tmpfs for temporary files,
+- Every service has a process limit and a read-only root filesystem, with tmpfs for temporary files,
   restart policies, bounded stop periods, and resource limits.
 - Named volumes stay in place across upgrades.
 

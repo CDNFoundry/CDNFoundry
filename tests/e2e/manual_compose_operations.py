@@ -5,13 +5,15 @@ Each operation follows its section of docs/deployment/manual/node-types.md or op
 configuration files come from the page, and only the example addresses, names and passwords are replaced. An operation that
 fails is reported and the next one still runs; the last line is `manual_compose_operations=passed` only when all passed.
 
-    python3 tests/e2e/manual_compose_operations.py [usage] [packet-filter] [external-store] [distributed-store] [database] [standby]
+    python3 tests/e2e/manual_compose_operations.py [monitoring] [usage] [packet-filter] [external-store] [distributed-store] [database] [standby]
 
 The control host is installed with the control blocks of the small installation. Three more hosts, `db-1`, `db-2` and `db-3`,
 hold only a checkout and an environment file. Everything is removed at the end; CDNF_MANUAL_KEEP=1 keeps it.
 Images: CDNF_MANUAL_IMAGES as in `manual_compose_install.py`; core, web, edge-control, mmdb-updater, edge-gateway and control-db.
+Where grafana.com refuses downloads, CDNF_MANUAL_GRAFANA_PLUGINS names a directory with the pinned plugin, unpacked.
 """
 
+import os
 import re
 import sys
 import time
@@ -292,7 +294,23 @@ def standby() -> str:
     return f"both databases stream, the switchover keeps the data, the promoted node is ready, and the old one came back {way}"
 
 
-OPERATIONS = {"usage": usage, "packet-filter": packet_filter, "external-store": external_store, "distributed-store": distributed_store, "database": database, "standby": standby}
+def monitoring() -> str:
+    """Metrics, logs, and analytics on the control host, started twice: the second start finds the files of the first."""
+    commands = [block for block in fenced(section(NODE_TYPES, "monitoring-and-logs"), "bash") if "clickhouse-migrate" in block][0]
+    commands = "\n".join(line for line in commands.splitlines() if "# on its own host" not in line)
+    if plugins := os.environ.get("CDNF_MANUAL_GRAFANA_PLUGINS"):
+        install.run("docker", "cp", f"{plugins}/.", f"{install.PREFIX}-control:/var/tmp/grafana-plugins")
+        shells["control"].run_script("dc --profile telemetry run --rm --no-deps -v /var/tmp/grafana-plugins:/seed:ro --entrypoint cp grafana-plugins-init -r /seed/. /plugins/")
+    for _ in range(2):
+        shells["control"].run_script(commands)
+        shells["control"].run_script("dc --profile telemetry restart")
+    answer = shells["control"].run_script("dc --profile telemetry exec -T clickhouse sh -c 'clickhouse-client -u cdnf --password \"$CLICKHOUSE_PASSWORD\" -q \"select concat(toString(count() > 5), char(58), char(79), char(75)) from system.tables where database = currentDatabase() or database = char(99,100,110,102)\"'")
+    assert "1:OK" in answer, answer[-2000:]
+    wait_for("control", "dc --profile telemetry exec -T prometheus wget -qO- http://127.0.0.1:9090/-/ready", "Ready")
+    return "ClickHouse keeps its tables over a restart, Prometheus is ready"
+
+
+OPERATIONS = {"monitoring": monitoring, "usage": usage, "packet-filter": packet_filter, "external-store": external_store, "distributed-store": distributed_store, "database": database, "standby": standby}
 
 
 def main() -> int:
@@ -327,6 +345,7 @@ def main() -> int:
                 traceback.print_exc()
                 results[name] = f"FAILED: {str(error)[-1500:]}"
             print(f"{name}: {results[name]} [{time.monotonic() - began:.0f} s]", flush=True)
+        install.container_limits(shells)
         passed = all(result.startswith("passed") for result in results.values())
         print(f"manual_compose_operations={'passed' if passed else 'failed'}")
         return 0 if passed else 1
@@ -339,4 +358,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    wanted = sys.argv[1:] or list(OPERATIONS)
+    if {"database", "standby"} <= set(wanted):
+        # Both replace the control database, so each starts from a fresh installation.
+        runs = [[name for name in wanted if name != "standby"], ["standby"]]
+        sys.exit(max([install.subprocess.run([sys.executable, __file__, *names]).returncode for names in runs]))
     sys.exit(main())

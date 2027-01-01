@@ -10,6 +10,8 @@ LABEL org.opencontainers.image.source="https://github.com/CDNFoundry/CDNFoundry"
 RUN apk add --no-cache --upgrade 'busybox>=1.37.0-r32' 'libcrypto3>=3.5.8-r0' 'libssl3>=3.5.8-r0' 'musl-utils>=1.2.6-r3' 'libuuid>=2.42.3-r1' 'libexpat>=2.10.0-r0' 'libxslt>=1.1.43-r4' \
     'curl>=8.23.0-r0' 'libcurl>=8.23.0-r0' 'brotli-libs>=1.2.1-r0' 'libx11>=1.8.14-r0' 'pcre2>=10.49-r0' 'tiff>=4.7.2-r0'
 COPY --from=core /app/public /app/public
+# The web service runs as this user, and a new volume takes its owner from here.
+RUN chown nginx:nginx /var/cache/nginx
 
 FROM base AS web
 COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf

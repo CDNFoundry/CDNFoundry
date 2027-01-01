@@ -93,7 +93,7 @@ def _keeper(state: dict[str, Any], node: str, base: dict[str, Any], monitoring_h
     server = base["clickhouse"]
     service = {key: copy.deepcopy(server[key]) for key in ("logging", "security_opt", "cap_drop", "image", "restart") if key in server}
     service.update({
-        "profiles": [cluster.KEEPER_PROFILE], "user": "101:101", "mem_limit": "1g",
+        "profiles": [cluster.KEEPER_PROFILE], "user": "101:101", "mem_limit": "1g", "pids_limit": 1024, "read_only": True, "tmpfs": ["/tmp"],
         "entrypoint": ["clickhouse", "keeper"], "command": ["--config-file=/etc/clickhouse-keeper/keeper.xml"],
         "volumes": [f"./{GENERATED}/keeper.xml:/etc/clickhouse-keeper/keeper.xml:ro", f"clickhouse-keeper-{cluster.generation(state)}-{cluster.keeper_ids(state)[node]}:/var/lib/clickhouse"],
         "networks": {"telemetry": {"aliases": [cluster.keeper_name(node)]}, "egress": {}},

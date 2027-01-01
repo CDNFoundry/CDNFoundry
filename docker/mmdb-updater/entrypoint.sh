@@ -42,6 +42,8 @@ if (( MMDB_DOWNLOAD_INTERVAL_SECONDS < 300 )); then
 fi
 
 mkdir -p "$MMDB_DIR"
+# An update that was killed leaves its work directory behind.
+rm -rf "${TMPDIR:-/tmp}"/tmp.*
 
 month() { date -u -d "$(date -u +%Y-%m-15) $1 month" +'%Y-%m'; }
 

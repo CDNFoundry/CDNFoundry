@@ -33,18 +33,18 @@ single source of truth; `make version-check` enforces it.
 
 ### Changed
 
-- **The artifact signing key must be a key of its own.** A new production installation stops at its first migration when the key is missing
-  or equals `APP_KEY`. An installation whose edges already trust a shared key keeps working and sees a warning with the way out. See
-  [Leave a key shared with `APP_KEY`](docs/operations/signing-key-rotation.md#shared-key).
-- **New origins in the panel verify the certificate.** The form tests it from an edge before it saves and explains an expired, wrong or
-  untrusted certificate. Saved origins keep their setting, and the DNS records list has a filter for the ones that are not verified. The
-  API keeps its default and adds a notice. See [Verify the origin certificate](docs/guides/proxy-and-origins.md#verify-the-origin-certificate).
 - **Every production service has a process limit and a read-only root filesystem.** The web server runs without root, and a check in CI
   refuses a service without these limits. See [Container filesystems](docs/reference/services-and-ports.md#container-filesystems).
 - **CI checks the publisher's signature of each upstream image that has one,** and lists the images that have none. See
   [Signatures of upstream images](docs/operations/software-supply-chain.md#upstream-signatures).
 - **Fleet renews the certificate of each host.** It was valid for 825 days and nothing replaced it, so a fleet of that age could no longer
   be deployed. The first deploy, upgrade, or `apply-config` in its last 30 days now issues a new one.
+- **The artifact signing key must be a key of its own.** A new production installation stops at its first migration when the key is missing
+  or equals `APP_KEY`. An installation whose edges already trust a shared key keeps working and sees a warning with the way out. See
+  [Leave a key shared with `APP_KEY`](docs/operations/signing-key-rotation.md#shared-key).
+- **New origins in the panel verify the certificate.** The form tests it from an edge before it saves and explains an expired, wrong or
+  untrusted certificate. Saved origins keep their setting, and the DNS records list has a filter for the ones that are not verified. The
+  API keeps its default and adds a notice. See [Verify the origin certificate](docs/guides/proxy-and-origins.md#verify-the-origin-certificate).
 - **The edge picks the better TLS suite.** The order of suites and key exchange groups is now written in the configuration. A visitor that
   offers an older suite first gets one with forward secrecy when it knows one. No visitor is cut off. See
   [Which visitors can connect](docs/guides/tls.md#which-visitors-can-connect).

@@ -140,7 +140,7 @@ firewalls.
 ## Durable volumes
 
 `compose.prod.yml` defines these volumes: `core-storage`, `control-db`, `control-db-socket`, `database-recovery`,
-`object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `vector-data`,
+`object-store` (only with the single-node store), `object-store-node` (object-store nodes), `hub-state`, `hub-cache`, `redis`, `pdns-db`, `pdns-node`, `clickhouse`, `clickhouse-logs`, `vector-data`,
 `operational-vector-data`, `loki-data`, `loki-tools`, `prometheus`,
 `grafana-data`, `grafana-plugins`, `edge-agent-state`, `edge-route-health`, `edge-gateway-state`,
 `packet-filter-state` and `packet-filter-metrics` (only on a host with the packet filter), `pdns-lmdb` (the LMDB database of the primary and of a DNS node with the Lightning Stream distribution; it can always be rebuilt),
@@ -148,6 +148,9 @@ firewalls.
 origin probe worker), one cache volume for each cell (`cell-01-cache` to
 `cell-08-cache`), and the data and config volumes of both Caddy services
 (`caddy-data`, `caddy-config`, `telemetry-caddy-data`, `telemetry-caddy-config`).
+
+Three volumes hold only working files and can be removed while their service is stopped: `web-temp` (request bodies and answers that
+nginx buffers), `mmdb-work` (a GeoIP download before it is checked), and `clickhouse-logs` (the log files of ClickHouse itself).
 
 `edge-route-health` is a 1 MB tmpfs volume that holds the [route health](../operations/simple-anycast.md#route-health) statement.
 
@@ -165,8 +168,38 @@ With the cluster, each Keeper host keeps `clickhouse-keeper-<generation>-<member
 
 ## Container filesystems
 
-Every production service runs with a read-only root filesystem and gets a
-private tmpfs for the paths it has to write. The five PHP services (`core`,
+A bug in one service should not be able to change that service's program files or
+use up the host. So every production service has:
+
+- **A read-only root filesystem.** It can write only to its volumes and to a
+  private tmpfs for the named paths that need it.
+- **A memory limit and a process limit.** For example, `web` may run 512
+  processes and uses about 40. Under attack or after a bug, it cannot start
+  thousands more and stop the other services of the host.
+- **No Linux capabilities** except the few that its start needs.
+- **Its own user** where the image allows it. The services below start as root,
+  each for one reason. None can gain new privileges.
+
+| Service | Why it starts as root |
+| --- | --- |
+| `control-db`, `usage-db`, `pdns-db`, `redis`, `cache`, `clickhouse`, `object-store`, `object-store-node`, `upload-scanner` | Takes ownership of its data volume, then continues as its own user |
+| `core`, `octane`, `horizon`, `scheduler`, `notifier`, `log-pusher`, `migrate` | Prepares storage ownership. PHP runs as `www-data` |
+| `edge-control`, `application-listeners`, `cell-01` to `cell-08` | The nginx master opens what only root may read. Unprivileged workers serve the requests |
+| `mmdb-updater` | Writes the GeoIP files that other services only read |
+| `vector`, `log-collector`, `etcd`, `caddy`, `telemetry-gateway` | Its data volume belongs to root. It has no root capability |
+| `docker-socket-proxy` | Only root may open the Docker socket |
+| `packet-filter` | Loads the packet filter into the kernel |
+| `object-store-balancer`, `grafana-bootstrap` | Reads configuration that belongs to root. It has no capability |
+| `edge-gateway-state-init`, `loki-data-init`, `grafana-plugins-init`, `grafana-control-db-provision`, `pdns-migrate`, `clickhouse-migrate` | Runs one short task, then ends |
+
+`scripts/ci/check_compose_policy.py` refuses a service without these limits, and
+a service that gets a root capability without a reason.
+
+**If a service reaches its process limit**, its log shows
+`Resource temporarily unavailable` or `can't start new thread`. Find out why it
+needs so many before you raise `pids_limit` in a Compose override file.
+
+The five PHP services (`core`,
 `horizon`, `scheduler`, `notifier`, `log-pusher`) also mount a 16 MB tmpfs at
 `/app/bootstrap/cache`. Each container builds Laravel's configuration, route
 and event caches and Filament's component and icon caches there when it starts,

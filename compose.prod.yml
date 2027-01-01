@@ -161,6 +161,7 @@ x-core: &core
   # Root only to prepare storage ownership and drop to www-data, so these four capabilities suffice.
   cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
   mem_limit: 1g
+  pids_limit: 256
   image: ${CDNF_CORE_IMAGE:?CDNF_CORE_IMAGE must be an immutable image reference}
   environment: *core-env
   depends_on:
@@ -194,9 +195,9 @@ x-core: &core
     - ${USAGE_DB_CA_FILE:-./pki/edge-server-ca.crt}:/run/secrets/usage-db-ca.crt:ro
     - ${EDGE_IDENTITY_CA_PRIVATE_KEY:?EDGE_IDENTITY_CA_PRIVATE_KEY is required}:/run/secrets/edge-identity-ca.key:ro
     - ${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY:-/dev/null}:/run/secrets/edge-identity-next-ca.key:ro
-    - ${EDGE_PROXY_SECRET_FILE:?EDGE_PROXY_SECRET_FILE is required}:/run/secrets/edge-proxy-secret.conf:ro
     # Only the public certificate, for the metric that says when it ends.
     - ${EDGE_CONTROL_SERVER_CERTIFICATE:-/dev/null}:/run/secrets/edge-control-server.crt:ro
+    - ${EDGE_PROXY_SECRET_FILE:?EDGE_PROXY_SECRET_FILE is required}:/run/secrets/edge-proxy-secret.conf:ro
     - ${METRICS_TOKEN_FILE:?METRICS_TOKEN_FILE is required}:/run/secrets/metrics-token:ro
     - ${RESTIC_PASSWORD_FILE}:/run/secrets/restic-password:ro
 
@@ -206,6 +207,7 @@ services:
     <<: *hardened
     cap_add: [NET_BIND_SERVICE]
     mem_limit: 256m
+    pids_limit: 512
     image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [control]
     environment:
@@ -230,6 +232,7 @@ services:
     <<: *hardened
     cap_add: [NET_BIND_SERVICE]
     mem_limit: 256m
+    pids_limit: 512
     image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [telemetry]
     environment:
@@ -321,13 +324,18 @@ services:
   web:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    user: "101:101"
     mem_limit: 256m
+    pids_limit: 512
+    read_only: true
+    tmpfs: ["/var/run:mode=1777"]
     image: ${CDNF_WEB_IMAGE:?CDNF_WEB_IMAGE must be an immutable image reference}
     profiles: [control, application]
     ports: ["${CONTROL_BIND}:8080"]
     depends_on:
       core: { condition: service_healthy }
+    # A download that is faster than its reader waits here, on disk.
+    volumes: [web-temp:/var/cache/nginx]
     networks: [control, fpm, ingress]
     restart: unless-stopped
     stop_signal: SIGQUIT
@@ -343,6 +351,7 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     mem_limit: 256m
+    pids_limit: 512
     image: ${CDNF_EDGE_CONTROL_IMAGE:?CDNF_EDGE_CONTROL_IMAGE must be an immutable image reference}
     profiles: [control]
     ports: ["${EDGE_CONTROL_BIND}:8443"]
@@ -455,6 +464,9 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 2g
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp, /var/run]
     image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     profiles: [control]
     environment:
@@ -477,6 +489,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 2g
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp, /var/run/postgresql]
     image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
     profiles: [database-member]
     command: [/opt/patroni/bin/patroni, /etc/patroni.yml]
@@ -501,6 +516,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 512m
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
     image: quay.io/coreos/etcd:v3.6.11@sha256:6ae247c7666ceec554c51ba1f9bc8dd2212f975370dbd65710c9ca0e36ae1fff
     profiles: [database-etcd]
     command: [/usr/local/bin/etcd]
@@ -516,6 +534,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 256m
+    pids_limit: 256
     image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
     profiles: [database-router]
     command: [haproxy, -W, -db, -f, /etc/haproxy.cfg]
@@ -534,6 +553,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 256m
+    pids_limit: 64
     image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
     profiles: [db-pooler]
     command: [pgbouncer, /etc/pgbouncer/pgbouncer.ini]
@@ -557,6 +577,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 1g
+    pids_limit: 256
     cpus: 2
     image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
     profiles: [database-recovery]
@@ -583,6 +604,9 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 2g
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp, /var/run]
     image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     profiles: [usage]
     environment:
@@ -680,6 +704,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 256m
+    pids_limit: 512
     image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [object-store-balancer]
     environment:
@@ -701,6 +726,9 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 1280m
+    pids_limit: 64
+    read_only: true
+    tmpfs: [/tmp]
     image: valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff
     profiles: [control]
     # Queues, sessions, and locks: persistent, and never evicted. The password comes from a mounted
@@ -720,6 +748,9 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 768m
+    pids_limit: 64
+    read_only: true
+    tmpfs: [/tmp]
     image: valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff
     profiles: [control]
     # Application cache only: rebuildable, not persisted, and evicted least-recently-used when full.
@@ -738,6 +769,9 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 1g
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp, /var/run]
     image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     profiles: [control]
     environment:
@@ -762,8 +796,10 @@ services:
   pdns-primary:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     mem_limit: 512m
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp, "/run/pdns:uid=953,gid=953,mode=0700"]
     image: powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758
     entrypoint: [/usr/local/bin/pdns-production-start]
     command: [--disable-syslog, --daemon=no, --guardian=no]
@@ -797,8 +833,10 @@ services:
   pdns-auth:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     mem_limit: 512m
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp, "/run/pdns:uid=953,gid=953,mode=0700"]
     image: powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758
     entrypoint: [/usr/local/bin/pdns-production-start]
     command: [--disable-syslog, --daemon=no, --guardian=no]
@@ -831,6 +869,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 1g
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
     image: ${CDNF_LIGHTNING_STREAM_IMAGE:?CDNF_LIGHTNING_STREAM_IMAGE must be an immutable image reference}
     command: [--config, /etc/lightningstream.yaml, --minimum-pid, "50", sync]
     init: true
@@ -868,6 +909,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 1g
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
     image: ${CDNF_LIGHTNING_STREAM_IMAGE:?CDNF_LIGHTNING_STREAM_IMAGE must be an immutable image reference}
     command: [--config, /etc/lightningstream.yaml, --minimum-pid, "50", receive]
     init: true
@@ -902,6 +946,8 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 128m
+    pids_limit: 64
+    read_only: true
     image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
     profiles: [tools]
     command: [psql, -v, ON_ERROR_STOP=1, -h, pdns-db, -U, pdns, -d, pdns, -f, /migrations/2026_07_17_000001_add_powerdns_metadata_tables.sql]
@@ -915,8 +961,11 @@ services:
   dnsdist:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [NET_BIND_SERVICE, SETGID, SETUID]
+    cap_add: [NET_BIND_SERVICE]
     mem_limit: 512m
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
     image: powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23
     entrypoint: [/usr/local/bin/dnsdist]
     command: [--supervised, --disable-syslog]
@@ -948,6 +997,10 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     mem_limit: 4g
+    pids_limit: 4096
+    read_only: true
+    # The entrypoint writes the first user into users.d at every start.
+    tmpfs: [/tmp, /etc/clickhouse-server/users.d]
     image: clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720
     profiles: [telemetry]
     environment:
@@ -961,6 +1014,8 @@ services:
       CLICKHOUSE_ZONES_PASSWORD: ${CLICKHOUSE_ZONES_PASSWORD:?CLICKHOUSE_ZONES_PASSWORD is required}
     volumes:
       - clickhouse:/var/lib/clickhouse
+      # The server's own log files: on disk, because in memory they would count against the limit.
+      - clickhouse-logs:/var/log/clickhouse-server
       - ./docker/clickhouse/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
       - ./docker/clickhouse/config.d/prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro
       - ./docker/clickhouse/config.d/system-logs.xml:/etc/clickhouse-server/config.d/system-logs.xml:ro
@@ -981,6 +1036,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 256m
+    pids_limit: 1024
+    read_only: true
+    tmpfs: [/tmp]
     image: clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720
     profiles: [tools]
     entrypoint: [sh, /migrate.sh]
@@ -999,6 +1057,8 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 512m
+    read_only: true
+    tmpfs: [/tmp]
     # A request flood must not let telemetry take the CPU that serves visitors. Over the limit Vector falls behind and the
     # log socket drops lines; the request counts come from the cells and stay exact.
     cpus: ${VECTOR_CPUS:-1.5}
@@ -1036,6 +1096,8 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 64m
+    pids_limit: 32
+    read_only: true
     image: busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
     profiles: [telemetry]
     # Loki's image has no shell or HTTP client, so this also supplies a static busybox for its health check.
@@ -1096,7 +1158,8 @@ services:
       - ./docker/docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     networks: [docker-api]
     restart: unless-stopped
-    tmpfs: [/run]
+    read_only: true
+    tmpfs: [/run, /tmp]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     mem_limit: 64m
@@ -1151,6 +1214,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 1g
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
     image: prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7
     profiles: [telemetry]
     group_add: ["82"]
@@ -1187,6 +1253,7 @@ services:
     logging: *bounded-logging
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
+    pids_limit: 64
     image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
     profiles: [telemetry]
     command:
@@ -1307,6 +1374,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 128m
+    pids_limit: 64
     image: python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5
     profiles: [telemetry]
     # Reconciles what file provisioning cannot hold: library panels, teams, folder permissions, team homes, and playlists.
@@ -1337,6 +1405,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 128m
+    pids_limit: 128
     image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
     profiles: [control, dns, edge, telemetry, application]
     command: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --path.rootfs=/host/root, --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)]
@@ -1358,7 +1427,9 @@ services:
   blackbox:
     logging: *bounded-logging
     <<: *hardened
+    user: "65534:65534"
     mem_limit: 128m
+    pids_limit: 256
     image: prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc
     profiles: [telemetry]
     command: [--config.file=/etc/blackbox/blackbox.yml]
@@ -1377,6 +1448,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 128m
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp]
     image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
     profiles: [telemetry]
     entrypoint: [/bin/sh, /usr/local/bin/alertmanager-start]
@@ -1473,7 +1547,6 @@ services:
   edge-agent:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
     profiles: [edge]
     environment:
@@ -1558,7 +1631,6 @@ services:
   dns-agent:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
     profiles: [dns-agent]
     command: [--dns]
@@ -1604,7 +1676,6 @@ services:
   hub:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
     profiles: [hub]
     command: [--hub]
@@ -1803,6 +1874,8 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 64m
+    pids_limit: 32
+    read_only: true
     image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
     profiles: [edge]
     command: [chown, "10101:10101", /state]
@@ -1814,6 +1887,8 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 1g
+    pids_limit: 64
+    read_only: true
     cpus: 1
     image: ${CDNF_MMDB_UPDATER_IMAGE:?CDNF_MMDB_UPDATER_IMAGE must be an immutable image reference}
     profiles: [control, dns, edge, application]
@@ -1831,7 +1906,8 @@ services:
       MMDB_ASN_DOWNLOAD_URL: ${MMDB_ASN_DOWNLOAD_URL}
       MMDB_ASN_EXPECTED_SHA256: ${MMDB_ASN_EXPECTED_SHA256}
       MMDB_ASN_CHECKSUM_URL: ${MMDB_ASN_CHECKSUM_URL}
-    volumes: [mmdb:/mmdb]
+    # Downloads are unpacked on disk: in memory they would count against the limit above.
+    volumes: [mmdb:/mmdb, mmdb-work:/tmp]
     networks: [edge]
     restart: unless-stopped
     healthcheck:
@@ -1916,6 +1992,9 @@ volumes:
   upload-scanner-signatures: {}
   edge-gateway-state: {}
   mmdb: {}
+  mmdb-work: {}
+  web-temp: {}
+  clickhouse-logs: {}
   cell-01-cache: {}
   cell-02-cache: {}
   cell-03-cache: {}
