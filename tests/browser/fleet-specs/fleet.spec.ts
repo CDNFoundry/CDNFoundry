@@ -655,6 +655,25 @@ test('a command form opens with the keyboard, runs, and shows its output', async
     await expect(page.getByTestId('job-log')).toContainText('pop-singapore-a');
 });
 
+test('the key exchange of a direction is changed for one host and set back', async ({ page }) => {
+    await page.goto('/network');
+    const form = page.getByTestId('command-key-exchange-set');
+    const change = async (value: string): Promise<void> => {
+        await page.goto('/network');
+        await form.locator('summary').click();
+        await form.getByLabel('Connections').selectOption({ label: 'Edges to the origins' });
+        await form.getByLabel('Key exchange').selectOption({ label: value });
+        await form.getByLabel('Only this host').selectOption('pop-singapore-a');
+        await expectAccessible(page);
+        await form.getByRole('button', { name: 'Change', exact: true }).click();
+        await expect(page.getByText('Finished')).toBeVisible({ timeout: 30_000 });
+    };
+    await change('Classic only');
+    await expect(page.getByTestId('job-log')).toContainText('"pop-singapore-a": "classic"');
+    await change('Same as the fleet');
+    await expect(page.getByTestId('job-log')).not.toContainText('pop-singapore-a": "classic"');
+});
+
 test('an open command form is accessible, fits the width, and asks for its word', async ({ page }) => {
     await page.goto('/databases');
     await expect(page.locator('h3.command-group')).toHaveCount(6);
