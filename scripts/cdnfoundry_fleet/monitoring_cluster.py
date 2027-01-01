@@ -78,6 +78,7 @@ FEDERATED: dict[str, tuple[tuple[str, ...], str]] = {
     "cdnf_packet_filter_attached": ((), ""),
     "cdnf_telemetry_udp_receive_drops": ((), ""),
     "cdnf_edge_requests_total": (("edge", "status_class", "cache_status"), ""),
+    "cdnf_edge_tls_requests_total": (("edge", "version"), ""),
     "cdnf_edge_bytes_sent_total": (_EDGE, ""),
     "cdnf_edge_bytes_received_total": (_EDGE, ""),
     "cdnf_edge_request_duration_seconds_bucket": (_HISTOGRAM, ""),

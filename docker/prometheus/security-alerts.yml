@@ -161,3 +161,44 @@ groups:
           summary: Vector rejected over 100 telemetry events in ten minutes, which can mean forged or malformed events
           runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#telemetry-integrity
           dashboard_url: /d/cdnf-telemetry-integrity
+      # Certificates and identities. An alert with `stage: trial` is shown and never sent; remove the label after two quiet weeks.
+      - alert: EdgeIdentityNewAddress
+        expr: cdnfoundry_edge_identity_new_address_recent > 0
+        for: 1m
+        labels: { team: soc, severity: warning, dashboard: cdnf-access-audit, stage: trial }
+        annotations:
+          summary: "The identity of {{ $labels.pop }} was used from an address this host never had"
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#edge-identity-new-address
+          dashboard_url: /d/cdnf-access-audit
+      - alert: EdgeIdentityRefused
+        expr: sum(increase(cdnfoundry_edge_identity_refusals_total[10m])) > 10
+        for: 5m
+        labels: { team: soc, severity: warning, dashboard: cdnf-access-audit, stage: trial }
+        annotations:
+          summary: Requests keep arriving with an edge identity that is revoked, replaced, or expired
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#edge-identity-refused
+          dashboard_url: /d/cdnf-access-audit
+      - alert: InternalCertificateExpiring
+        expr: cdnfoundry_internal_certificate_expires_seconds < 30 * 86400
+        for: 10m
+        labels: { team: platform, severity: warning, dashboard: cdnf-tls-posture, stage: trial }
+        annotations:
+          summary: "The {{ $labels.certificate }} certificate of the control plane ends within 30 days"
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#internal-certificate-expiring
+          dashboard_url: /d/cdnf-tls-posture
+      - alert: TlsVersionShareChanged
+        expr: abs(sum by (pop) (rate(cdnf_edge_tls_requests_total{version="TLSv1.3"}[30m])) / sum by (pop) (rate(cdnf_edge_tls_requests_total{version!="none"}[30m])) - sum by (pop) (rate(cdnf_edge_tls_requests_total{version="TLSv1.3"}[30m] offset 1d)) / sum by (pop) (rate(cdnf_edge_tls_requests_total{version!="none"}[30m] offset 1d))) > 0.2 and sum by (pop) (rate(cdnf_edge_tls_requests_total{version!="none"}[30m])) > 5
+        for: 30m
+        labels: { team: noc, severity: warning, dashboard: cdnf-tls-posture, stage: trial }
+        annotations:
+          summary: "The share of TLS 1.3 at {{ $labels.pop }} moved by over 20 points since yesterday"
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#tls-version-share
+          dashboard_url: /d/cdnf-tls-posture
+      - alert: AdminSignInWithoutSecondStep
+        expr: cdnfoundry_admin_logins_without_second_step_recent > 0
+        for: 1m
+        labels: { team: soc, severity: warning, dashboard: cdnf-access-audit, stage: trial }
+        annotations:
+          summary: An administrator signed in with only a password
+          runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#admin-sign-in-without-second-step
+          dashboard_url: /d/cdnf-access-audit

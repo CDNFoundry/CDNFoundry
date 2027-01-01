@@ -32,6 +32,9 @@ that exist.
 - **Team** says who gets the alert: `platform`, `noc`, or `soc`.
 - **Fires after** is how long the condition must hold. "Immediately" means as soon
   as it is true.
+- **trial** after the severity marks a new alert that Grafana and Prometheus show
+  but nobody is notified of. See
+  [New alerts run on trial first](../operations/grafana.md#trial-alerts).
 - **Runbook** has the symptoms, the checks, and the fix.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
@@ -77,7 +80,7 @@ def render() -> str:
             annotations = rule["annotations"]
             dashboard = rule["labels"].get("dashboard", "")
             lines.append(
-                f"| `{rule['alert']}` | {rule['labels']['severity']} | {rule.get('for') or 'Immediately'} "
+                f"| `{rule['alert']}` | {rule['labels']['severity']}{', trial' if rule['labels'].get('stage') == 'trial' else ''} | {rule.get('for') or 'Immediately'} "
                 f"| {' '.join(str(annotations.get('summary', '')).split()).replace('|', chr(92) + '|')} "
                 f"| {runbook_link(annotations.get('runbook_url', ''))} | {titles.get(dashboard, dashboard)} |"
             )

@@ -636,6 +636,48 @@ The Logs explorer also holds one saved template for each class of event (errors,
 
 **First action:** Ask who did it and why. If nobody did, follow [An administrator account was stolen](#stolen-administrator-account).
 
+## Edge identity used from a new address {#edge-identity-new-address}
+
+**Open:** Access and audit.
+
+**Likely causes:** The host changed its address, its provider changed the route, or someone copied its identity files and uses them elsewhere. What a host uses in its first day, the addresses it serves visitors on, and addresses it used in the last 30 days never raise this alert.
+
+**For example:** the edge in Singapore always connects from `203.0.113.10`. Today its identity is also used from `198.51.100.7`.
+
+**First action:** Read the address in the audit entry **Edge identity used from a new address**. If it is not an address of that host, [rotate the edge identity](../deployment/certificates.md#rotate-an-edge-identity): the copied one stops working at once and the host keeps serving.
+
+## Edge identity refused {#edge-identity-refused}
+
+**Open:** Access and audit.
+
+**Likely causes:** A host still uses an identity that was rotated or has expired, a server restored from an old copy is running, or someone tries a stolen identity. `cdnfoundry_edge_identity_refusals_total` counts the requests; `mismatch` means the serial number is right and the certificate is not.
+
+**First action:** Find a host with an old heartbeat under **Infrastructure → Edges** and enroll it again with [Rotate an edge identity](../deployment/certificates.md#rotate-an-edge-identity). If every host is connected, look for the client address in the log of the `edge-control` container and block it in the host firewall.
+
+## Internal certificate expiring {#internal-certificate-expiring}
+
+**Open:** TLS posture.
+
+**Likely causes:** Nobody deployed for a long time, or an installation without Fleet has no reminder. The alert names the certificate: `edge-control` is what edges check when they connect, `server-authority` signs it, and `identity-authority` signs the identities of edges. When one ends, edges keep serving and receive no more changes.
+
+**First action:** For `edge-control`, run `scripts/cdnfoundry-fleet apply-config`: in the last 30 days Fleet issues a new certificate for every host that needs one. Without Fleet, [issue and replace it](../deployment/certificates.md#rotate-a-server-certificate-or-a-ca). For `identity-authority`, follow [Replace the identity authority](identity-authority.md). For `server-authority`, give every host the new authority before you replace the certificate.
+
+## Share of TLS versions changed {#tls-version-share}
+
+**Open:** TLS posture.
+
+**Likely causes:** A network between visitors and one PoP interferes with TLS 1.3, a large client or bot with an old TLS library started or stopped, or the TLS setting of a busy domain changed.
+
+**First action:** Open TLS posture and compare the versions per domain. One domain points to its clients or its settings. Every domain at one PoP points to the network there: test it from outside and, if visitors fail, drain the PoP.
+
+## Administrator signed in without a second step {#admin-sign-in-without-second-step}
+
+**Open:** Access and audit.
+
+**Likely causes:** An administrator has no two-factor sign-in, and the platform does not require it.
+
+**First action:** Turn on **Require two-factor sign-in for administrators**. See [Account protection](../guides/account-protection.md#two-factor-sign-in).
+
 ## Audit chain broken {#audit-chain-broken}
 
 **Open:** Access and audit.

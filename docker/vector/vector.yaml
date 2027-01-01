@@ -453,6 +453,8 @@ transforms:
       # A raw row is one request and has no count. Of a missing field, to_int makes 0.
       requests = 1
       if .event_type == "request_count" { requests = to_int(.requests) ?? 0 }
+      tls_version = to_string(.ssl_protocol) ?? ""
+      if tls_version == "" || tls_version == "-" { tls_version = "none" } else if !includes(["TLSv1.2", "TLSv1.3"], tls_version) { tls_version = "other" }
       seconds = to_float(.request_time_ms) ?? 0.0
       origin_seconds = null
       if .origin_latency_ms != null { origin_seconds = (to_float(.origin_latency_ms) ?? 0.0) / 1000.0 }
@@ -463,6 +465,7 @@ transforms:
         "edge": .edge_id,
         "status_class": status_class,
         "cache_status": cache,
+        "tls_version": tls_version,
         "security_class": .security_class,
         "tls_reason": .tls_error,
         "bytes_sent": to_int(.bytes_sent) ?? 0,
@@ -509,6 +512,7 @@ transforms:
     inputs: [edge_request_events]
     metrics:
       - { type: counter, field: requests, increment_by_value: true, name: cdnf_edge_requests_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", status_class: "{{status_class}}", cache_status: "{{cache_status}}" } }
+      - { type: counter, field: requests, increment_by_value: true, name: cdnf_edge_tls_requests_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", version: "{{tls_version}}" } }
       - { type: counter, field: bytes_sent, increment_by_value: true, name: cdnf_edge_bytes_sent_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
       - { type: counter, field: bytes_received, increment_by_value: true, name: cdnf_edge_bytes_received_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
   edge_duration_metrics:
@@ -1003,12 +1007,14 @@ tests:
           origin_error: "502"
           security_class: ""
           tls_error: ""
+          ssl_protocol: TLSv1.2
     outputs:
       - extract_from: edge_metric_events
         conditions:
           - type: vrl
             source: |-
               assert_eq!(.requests, 1)
+              assert_eq!(.tls_version, "TLSv1.2")
               assert_eq!(.bytes_received, 340)
               assert_eq!(.status_class, "5xx")
               assert_eq!(.cache_status, "MISS")
@@ -1055,13 +1061,14 @@ tests:
     inputs:
       - insert_at: edge_metric_events
         type: log
-        log_fields: { event_type: request_count, pop: pop-a, edge_id: edge-1, status: 200, requests: 7, security_class: "", origin_error: "", tls_error: "" }
+        log_fields: { event_type: request_count, pop: pop-a, edge_id: edge-1, status: 200, requests: 7, ssl_protocol: SSLv3, security_class: "", origin_error: "", tls_error: "" }
     outputs:
       - extract_from: edge_metric_events
         conditions:
           - type: vrl
             source: |-
               assert_eq!(.requests, 7)
+              assert_eq!(.tls_version, "other")
   - name: count_a_sampled_row_once
     inputs:
       - insert_at: edge_metric_events
