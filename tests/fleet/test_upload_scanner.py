@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_the_scanner_starts_the_signature_updater_again_after_it_exits(tmp_path: Path) -> None:
     # A refused download makes freshclam exit; without a restart no signature update ever happens again (seen on both staging edges).
     for name in ("compose.prod.yml", "compose.dev.yml"):
-        script = yaml.safe_load((ROOT / name).read_text())["services"]["upload-scanner"]["command"][0]
+        service = yaml.safe_load((ROOT / name).read_text())["services"]["upload-scanner"]
+        assert service["entrypoint"] == ["/bin/sh", "/start.sh"] and "./docker/clamav/start.sh:/start.sh:ro" in service["volumes"]
         stubs = tmp_path / name
         stubs.mkdir()
         for command, body in {
@@ -24,7 +25,7 @@ def test_the_scanner_starts_the_signature_updater_again_after_it_exits(tmp_path:
         }.items():
             (stubs / command).write_text(f"#!/bin/sh\n{body}\n")
             (stubs / command).chmod(0o755)
-        done = subprocess.run(["/bin/sh", "-ec", script], env={**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "STATE": str(stubs)}, timeout=30, check=False)
+        done = subprocess.run(["/bin/sh", str(ROOT / "docker/clamav/start.sh")], env={**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "STATE": str(stubs)}, timeout=30, check=False)
         # The updater loop outlives the stub clamd; stopping the stubs ends it.
         (stubs / "sleep").write_text('#!/bin/sh\nkill "$PPID"\n')
         assert done.returncode == 0, f"{name}: the updater ran only once"
