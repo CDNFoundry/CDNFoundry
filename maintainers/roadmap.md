@@ -37,6 +37,12 @@ These items of the [security plan](security/security-modernization-plan.md) cann
 | --- | --- |
 | [FEAT-44: optional DNSSEC per domain](#feat-44) | The owner of a domain can have its zone signed, and no path in the product can break the chain of trust |
 
+Image versions that 2.15.0 kept, because they need a test of their own or the owner's decision:
+
+- Vector 0.64 (2.15.0 has 0.58). It has fixes for 22 serious findings, and a version before 1.0 may change its configuration.
+- The next major of PostgreSQL, Valkey, etcd and Grafana. The ones in use are still supported.
+- The tools of CI: Trivy, Syft and Cosign.
+
 ### FEAT-44: optional DNSSEC per domain {#feat-44}
 
 Admitted by the owner on 1 January 2027, after the [evaluation](records/dnssec-evaluation.md). Not started.

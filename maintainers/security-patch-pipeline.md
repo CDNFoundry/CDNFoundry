@@ -277,6 +277,12 @@ on their own Fleet machine; see [Fleet web: Security patches](../docs/operations
 A security patch that is already installed is removed like any release: install a newer release, or use **Rollback** in
 Fleet, which returns to the previous release.
 
+The run on 1 January 2027 from `dev` was the first complete one for 2.12.0: it read every source, found 256 findings with a fix in seven
+images, and prepared a `v2.12.1` that passed the patch content rule. Before that, the check called these findings unfixable, because
+it read only the first 1,000 tags of an image and refused tags that start with `v`.
+
+A patch also fails when a test expects a fixed version number. Tests read the version from the pinned image instead.
+
 ## Handover and the six-month check {#handover}
 
 Whoever takes over the project needs access to the App, the machine user, and the `security-release` environment.
