@@ -2,11 +2,13 @@
 
 namespace App\Filament\Domain\Resources\Domains\RelationManagers;
 
+use App\Filament\Domain\Resources\Domains\RelationManagers\Concerns\ChecksOriginCertificates;
 use App\Filament\Domain\Resources\Domains\RelationManagers\Concerns\SyncsDomainPage;
 use App\Models\Domain;
 use App\Models\OriginPool;
 use App\Support\FilamentHelp;
 use App\Support\LoadBalancing;
+use App\Support\OriginCertificateCheck;
 use App\Support\OriginData;
 use App\Support\OriginPoolData;
 use Filament\Actions\CreateAction;
@@ -32,6 +34,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 /** The origin pools of a domain. Which records use a pool is chosen on the record, on the DNS tab. */
 class OriginPoolsRelationManager extends RelationManager
 {
+    use ChecksOriginCertificates;
     use SyncsDomainPage;
 
     protected static string $relationship = 'originPools';
@@ -69,8 +72,8 @@ class OriginPoolsRelationManager extends RelationManager
                     Select::make('scheme')->label('Scheme')->options(['https' => 'HTTPS', 'http' => 'HTTP'])->required()->default('https')->selectablePlaceholder(false)->live(),
                     Select::make('port')->label('Port')->options(array_combine(OriginData::ALLOWED_PORTS, array_map(strval(...), OriginData::ALLOWED_PORTS)))->required()->default(443)->selectablePlaceholder(false),
                     TextInput::make('host_header')->label('Host header')->required()->maxLength(253)->placeholder('www.example.com'),
-                    TextInput::make('sni')->label('TLS server name')->maxLength(253)->visible(fn (Get $get): bool => $get('scheme') !== 'http'),
-                    Toggle::make('verify_tls')->label('Verify the certificate')->visible(fn (Get $get): bool => $get('scheme') !== 'http'),
+                    TextInput::make('sni')->label('TLS server name')->maxLength(253)->placeholder('Same as the Host header')->visible(fn (Get $get): bool => $get('scheme') !== 'http'),
+                    Toggle::make('verify_tls')->label(FilamentHelp::label('Verify the certificate', 'The edge checks that the server has a valid certificate for its TLS server name. Turn it off only for a self-signed certificate.'))->default(true)->visible(fn (Get $get): bool => $get('scheme') !== 'http'),
                     Toggle::make('enabled')->label('Enabled')->default(true),
                     Section::make('Timeouts and retries')->compact()->collapsed()->columnSpanFull()->columns(['default' => 1, 'sm' => 2])->schema([
                         TextInput::make('connect_timeout_ms')->label('Connect timeout (ms)')->integer()->required()->minValue(100)->maxValue(10000)->default(1000),
@@ -96,6 +99,7 @@ class OriginPoolsRelationManager extends RelationManager
                             ['hold_down_seconds', 'Hold-down (seconds)', 'An origin stays out at least this long.', 5, 3600, 30],
                         ]),
                 ]),
+            $this->certificateCheckNotice(),
         ]);
     }
 
@@ -152,13 +156,14 @@ class OriginPoolsRelationManager extends RelationManager
                 $origin['sni'] = null;
             }
             $origin['verify_tls'] = (bool) ($origin['verify_tls'] ?? false);
-            $origin['sni'] = filled($origin['sni'] ?? null) ? $origin['sni'] : null;
+            $origin['sni'] = filled($origin['sni'] ?? null) ? $origin['sni'] : ($origin['verify_tls'] ? ($origin['host_header'] ?? null) : null);
 
             return $origin;
         }, $data['origins'] ?? []));
         $data['health_check'] = ($data['health_check_enabled'] ?? false) ? $data['health_check'] : null;
         unset($data['health_check_enabled']);
         try {
+            $this->assertOriginCertificates($pool, $data);
             [$saved] = LoadBalancing::savePool($this->domain(), $pool, $data, auth()->user(), request()->ip());
         } catch (ValidationException $exception) {
             $messages = collect($exception->errors())->map(function (array $messages, string $field): string {
@@ -179,5 +184,20 @@ class OriginPoolsRelationManager extends RelationManager
         assert($domain instanceof Domain);
 
         return $domain;
+    }
+
+    private function assertOriginCertificates(?OriginPool $pool, array $data): void
+    {
+        $stored = $pool === null ? [] : $pool->origins->pluck('endpoint')->all();
+        $origins = [];
+        foreach (OriginPoolData::validate($data)['origins'] as $index => $origin) {
+            if ($origin['enabled'] && ! collect($stored)->contains(fn (array $known): bool => ! OriginCertificateCheck::needed($origin['endpoint'], $known))) {
+                $origins["origins.{$index}.verify_tls"] = ['origin' => $origin['endpoint'], 'stored' => null];
+            }
+        }
+        $problems = $this->certificateProblems($origins, '');
+        if ($problems !== []) {
+            throw ValidationException::withMessages($problems);
+        }
     }
 }

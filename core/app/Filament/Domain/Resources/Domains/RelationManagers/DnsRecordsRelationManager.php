@@ -3,6 +3,7 @@
 namespace App\Filament\Domain\Resources\Domains\RelationManagers;
 
 use App\Enums\DomainLifecycleState;
+use App\Filament\Domain\Resources\Domains\RelationManagers\Concerns\ChecksOriginCertificates;
 use App\Filament\Domain\Resources\Domains\RelationManagers\Concerns\SyncsDomainPage;
 use App\Jobs\EnsureManagedCertificates;
 use App\Jobs\ReconcileDnsZone;
@@ -47,7 +48,9 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +59,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class DnsRecordsRelationManager extends RelationManager
 {
+    use ChecksOriginCertificates;
     use SyncsDomainPage;
 
     protected static string $relationship = 'dnsRecords';
@@ -142,6 +146,10 @@ class DnsRecordsRelationManager extends RelationManager
                         if (blank($get('origin.sni'))) {
                             $set('origin.sni', $hostname);
                         }
+                        // A record that had no origin has no stored choice, so its new origin starts verified.
+                        if (blank($get('origin.host'))) {
+                            $set('origin.verify_tls', ($get('origin.scheme') ?? 'https') === 'https');
+                        }
                     }),
             ]),
             TextInput::make('name')
@@ -200,7 +208,7 @@ class DnsRecordsRelationManager extends RelationManager
                         ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
                             if ($state === 'https') {
                                 $set('origin.port', 443);
-                                $set('origin.verify_tls', false);
+                                $set('origin.verify_tls', true);
                                 if (blank($get('origin.sni'))) {
                                     $set('origin.sni', $this->ownerHostname((string) $get('name')));
                                 }
@@ -218,8 +226,8 @@ class DnsRecordsRelationManager extends RelationManager
                     TextInput::make('origin.sni')->label('TLS server name (SNI)')->placeholder('www.example.com')->required(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https' && (bool) $get('origin.verify_tls'))
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https'),
                 ]),
-                Toggle::make('origin.verify_tls')->label('Verify origin TLS')->default(false)
-                    ->helperText('Off by default. Without verification the connection is encrypted but the origin is not authenticated, so a network attacker between the edge and your server can impersonate or intercept it. Turn it on when the origin has a trusted certificate for the server name below.')
+                Toggle::make('origin.verify_tls')->label('Verify origin TLS')->default(true)
+                    ->helperText('The edge checks that your server has a valid certificate for the TLS server name, so nobody between them can pretend to be your server. Turn it off only for a self-signed certificate: the connection stays encrypted, but the edge does not know who answers.')
                     ->visible(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https'),
                 Toggle::make('origin.websocket')->label('Allow WebSocket upgrade')->default(false)->visible(fn ($get): bool => $get('mode') === 'proxied'),
                 Grid::make(['default' => 1, 'sm' => 3])->schema([
@@ -234,7 +242,12 @@ class DnsRecordsRelationManager extends RelationManager
                 TextInput::make('origin.health_check.interval_seconds')->label('Health-check interval (seconds)')->numeric()->default(600)->minValue(60)->maxValue(86400)->visible(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.health_check.enabled')),
             ]),
             Section::make('Backup origin')->compact()->collapsed()->visible(fn ($get): bool => $get('mode') === 'proxied')->schema([
-                Toggle::make('origin.backup_enabled')->label('Enable backup origin')->default(false)->live()->visible(fn ($get): bool => $get('mode') === 'proxied'),
+                Toggle::make('origin.backup_enabled')->label('Enable backup origin')->default(false)->live()->visible(fn ($get): bool => $get('mode') === 'proxied')
+                    ->afterStateUpdated(function (bool $state, Get $get, Set $set): void {
+                        if ($state && blank($get('origin.backup.host'))) {
+                            $set('origin.backup.verify_tls', ($get('origin.backup.scheme') ?? 'https') === 'https');
+                        }
+                    }),
                 Grid::make(['default' => 1, 'sm' => 2])->schema([
                     TextInput::make('origin.backup.host')->label('Backup server hostname or IP')->required(fn ($get): bool => (bool) $get('origin.backup_enabled'))
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled')),
@@ -242,7 +255,7 @@ class DnsRecordsRelationManager extends RelationManager
                         ->required(fn ($get): bool => (bool) $get('origin.backup_enabled'))->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled'))
                         ->afterStateUpdated(function (?string $state, Set $set): void {
                             $set('origin.backup.port', $state === 'http' ? 80 : 443);
-                            $set('origin.backup.verify_tls', false);
+                            $set('origin.backup.verify_tls', $state !== 'http');
                             if ($state === 'http') {
                                 $set('origin.backup.sni', null);
                             }
@@ -254,8 +267,8 @@ class DnsRecordsRelationManager extends RelationManager
                     TextInput::make('origin.backup.sni')->label('Backup TLS SNI')
                         ->required(fn ($get): bool => (bool) $get('origin.backup_enabled') && $get('origin.backup.scheme') === 'https' && (bool) $get('origin.backup.verify_tls'))
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled') && $get('origin.backup.scheme') === 'https'),
-                    Toggle::make('origin.backup.verify_tls')->label('Verify backup TLS')->default(false)
-                        ->helperText('Off by default: encrypted, but the backup origin is not authenticated.')
+                    Toggle::make('origin.backup.verify_tls')->label('Verify backup TLS')->default(true)
+                        ->helperText('Off: encrypted, but the edge does not know who answers.')
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled') && $get('origin.backup.scheme') === 'https'),
                     TextInput::make('origin.backup.connect_timeout_ms')->label('Backup connect timeout (ms)')->numeric()->default(2000)->minValue(100)->maxValue(10000)
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled')),
@@ -271,6 +284,7 @@ class DnsRecordsRelationManager extends RelationManager
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled')),
                 ]),
             ]),
+            $this->certificateCheckNotice(),
         ]);
     }
 
@@ -312,6 +326,9 @@ class DnsRecordsRelationManager extends RelationManager
                 ->state(fn (DnsRecord $record): ?string => $this->desiredRoute($record))
                 ->placeholder('Direct DNS answer')->wrap()
                 ->toggleable(isToggledHiddenByDefault: true),
+        ])->filters([
+            Filter::make('unverifiedOrigin')->label(fn (): string => 'Origin certificate not verified ('.DnsRecord::withUnverifiedOrigin($this->domain()->dnsRecords()->getQuery())->count().')')
+                ->query(fn (Builder $query): Builder => DnsRecord::withUnverifiedOrigin($query)),
         ])->headerActions([
             CreateAction::make()->label('Add record')->createAnother(false)->slideOver()->modalWidth(Width::TwoExtraLarge)->using(function (array $data): DnsRecord {
                 return $this->createRecord($data);
@@ -327,7 +344,7 @@ class DnsRecordsRelationManager extends RelationManager
                 ->tooltip(fn (): ?string => $this->originTestingUnavailableReason())
                 ->action(function (DnsRecord $record): void {
                     $operation = $record->requestOriginTest(auth()->user());
-                    Notification::make()->info()->title('Origin test queued')->body("Operation {$operation->id} will run on qualified edges.")->send();
+                    Notification::make()->info()->title('Origin test queued')->body('The result appears under Origin health in a few seconds, with the state of the certificate.')->send();
                 }),
             Action::make('testBackupOrigin')->label('Test backup')->icon('phosphor-pulse')
                 ->visible(fn (DnsRecord $record): bool => $record->mode === 'proxied' && is_array($record->origin['backup'] ?? null))
@@ -335,7 +352,7 @@ class DnsRecordsRelationManager extends RelationManager
                 ->tooltip(fn (): ?string => $this->originTestingUnavailableReason())
                 ->action(function (DnsRecord $record): void {
                     $operation = $record->requestOriginTest(auth()->user(), 'backup');
-                    Notification::make()->info()->title('Backup origin test queued')->body("Operation {$operation->id} will run on qualified edges.")->send();
+                    Notification::make()->info()->title('Backup origin test queued')->body('The result appears under Origin health in a few seconds, with the state of the certificate.')->send();
                 }),
             Action::make('loadBalancing')->label('Load balancing')->icon('phosphor-arrows-split')
                 ->visible(fn (DnsRecord $record): bool => $record->mode === 'proxied' && ($record->load_balancing !== null
@@ -486,6 +503,7 @@ class DnsRecordsRelationManager extends RelationManager
         $input = $this->normalizeGeoForm($input);
         $input = $this->normalizeOriginForm($input);
         $domain = $this->getOwnerRecord();
+        $this->assertOriginCertificates($input, null);
         $record = DB::transaction(function () use ($domain, $input): DnsRecord {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             $data = $this->validateRecordForForm($input, $locked->name, $locked->isVerified());
@@ -509,6 +527,7 @@ class DnsRecordsRelationManager extends RelationManager
         $input = $this->normalizeOriginForm($input);
         abort_if($record->type === 'NS' && auth()->user()?->isAdmin() !== true, 403, 'Only administrators can manage delegated NS records.');
         $domain = $this->getOwnerRecord();
+        $this->assertOriginCertificates($input, $record);
         DB::transaction(function () use ($domain, $record, $input): void {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
             $data = $this->validateRecordForForm($input, $locked->name, $locked->isVerified());
@@ -522,6 +541,25 @@ class DnsRecordsRelationManager extends RelationManager
         $this->notifyRecordSaved($record->refresh(), 'updated');
 
         return $record->refresh();
+    }
+
+    private function assertOriginCertificates(array $input, ?DnsRecord $record): void
+    {
+        $domain = $this->domain();
+        if (($input['mode'] ?? null) !== 'proxied' || ! $domain->isVerified()
+            || ! (data_get($input, 'origin.verify_tls') || data_get($input, 'origin.backup.verify_tls'))) {
+            return;
+        }
+        $data = $this->validateRecordForForm($input, $domain->name);
+        $stored = $record?->mode === 'proxied' ? $record->origin : null;
+        $origins = ['origin.verify_tls' => ['origin' => $data['origin'], 'stored' => $stored]];
+        if (is_array($data['origin']['backup'] ?? null)) {
+            $origins['origin.backup.verify_tls'] = ['origin' => $data['origin']['backup'], 'stored' => $stored['backup'] ?? null];
+        }
+        $problems = $this->certificateProblems($origins, $data['name']);
+        if ($problems !== []) {
+            throw $this->formValidationException($problems);
+        }
     }
 
     private function deleteRecord(DnsRecord $record): bool
@@ -640,6 +678,10 @@ class DnsRecordsRelationManager extends RelationManager
             $input['origin']['sni'] = null;
         } else {
             $input['origin']['port'] = 443;
+        }
+        // Verification needs a name to check; the Host header is the name the server answers to.
+        if (($input['origin']['verify_tls'] ?? false) && blank($input['origin']['sni'] ?? null)) {
+            $input['origin']['sni'] = $input['origin']['host_header'] ?? null;
         }
         if (! (bool) data_get($input, 'origin.health_check.enabled', false)) {
             $input['origin']['health_check'] = null;

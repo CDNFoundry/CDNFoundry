@@ -1,6 +1,7 @@
 @php
     $labels = ['none' => 'No observation', 'unknown' => 'Unknown', 'disabled' => 'Disabled', 'pending' => 'Pending', 'stale' => 'Stale', 'degraded' => 'Degraded', 'healthy' => 'Healthy', 'unhealthy' => 'Unhealthy'];
     $tone = fn (string $state): string => match ($state) { 'healthy' => 'success', 'unhealthy' => 'danger', 'degraded', 'stale' => 'warning', default => 'neutral' };
+    $certificates = ['valid' => 'Valid', 'expired' => 'Expired', 'not_yet_valid' => 'Not valid yet', 'wrong_name' => 'Wrong name', 'unknown_issuer' => 'Unknown issuer', 'invalid' => 'Not valid'];
     $signals = [
         'active' => ['Scheduled probes', 'Timed check from the edges.'],
         'manual' => ['User tests', 'Last Test origin click, kept 24 hours.'],
@@ -44,6 +45,21 @@
                         </dd>
                     </div>
                 @endforeach
+                @if (($certificate = $detail['certificate'] ?? null) !== null)
+                    <div class="cdn-dl-row" data-testid="origin-health-certificate-{{ $role }}">
+                        <dt>Certificate<span class="block cdn-dl-empty">{{ $certificate['verified'] ? 'The edges verify it.' : 'The edges do not verify it.' }}</span></dt>
+                        <dd>
+                            <x-ui.status-pill :tone="$certificate['result'] === 'valid' ? 'success' : ($certificate['verified'] ? 'danger' : 'warning')" appearance="dot">{{ $certificates[$certificate['result']] ?? 'Not valid' }}</x-ui.status-pill>
+                            @if ($certificate['message'] !== null)
+                                <span class="block">{{ $certificate['message'] }}</span>
+                            @elseif (! $certificate['verified'])
+                                <span class="block">Verification would pass. Edit the record and turn on {{ $role === 'backup' ? 'Verify backup TLS' : 'Verify origin TLS' }}.</span>
+                            @elseif ($certificate['expires_at'] !== null)
+                                <span class="cdn-dl-empty">Until {{ \Carbon\CarbonImmutable::parse($certificate['expires_at'])->utc()->format('Y-m-d') }}</span>
+                            @endif
+                        </dd>
+                    </div>
+                @endif
             </dl>
             @if (! empty($detail['signals']['active']['regions']))
                 <div class="cdn-panel-head"><p class="cdn-panel-title">Scheduled probe groups</p></div>
