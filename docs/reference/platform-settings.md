@@ -465,6 +465,7 @@ or delete them, but cannot add more.
 | `dns_records_per_domain` | 10,000 | 1–10,000 | DNS records in one domain |
 | `proxied_records_per_domain` | 1,000 | 1–10,000 | Proxied DNS records in one domain |
 | `security_rules_per_domain` | 1,000 | 1–1,000 | Firewall rules in one domain |
+| `domain_requests_per_second` | 1,000 | 1,000–100,000 | The highest value a domain with the **Advanced** security profile may set for **Requests per second for the domain**: the requests one cell serves for it each second. Raising it changes no domain by itself. See [Security profiles](limits.md#security-profiles) |
 | `request_rules_per_type` | 50 | 1–50 | Redirects, URL rewrites, header rules, or cache rules in one domain, per type |
 | `domain_changes_per_minute` | 120 | 1–5,000 | API write requests to one domain each minute, across every user and token. Over the limit the API answers `429` with `Retry-After`. Reads and administrators are not counted |
 
@@ -693,7 +694,7 @@ With the default prefix a proxied response carries up to four short headers:
 | `cdnf-mitigated` | `1`, only on a response the edge itself refused. It names no rule and no reason. |
 
 No address, host name, cell, version, revision, rule detail or credential appears
-in any of them. The edge removes every header under the prefix that a client, an
+in any of them. The edge removes every header under the prefix that an
 origin or a response rule supplies, so a visitor cannot be shown a forged value,
 and a response rule cannot name a header under the prefix. From a request it removes the
 headers of the table and `cdnf-diag-origin-status`, so an origin never receives a value that a client invented. This holds while the

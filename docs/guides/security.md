@@ -1114,8 +1114,18 @@ connections, TLS handshakes, body and header size, timeouts, keepalive, request
 duration, origin concurrency and retries, cache key length, and cache admission.
 
 - `standard`, `protected`, and `quarantine` are fixed platform ceilings.
-- `manual` accepts values up to the standard ceiling. It cannot exceed platform
+- `manual` (**Advanced** in the panel) accepts values up to the standard ceiling. It cannot exceed platform
   capacity policy.
+
+**A busy site needs its own request limit.** Each profile also limits the requests one cell serves for the whole domain
+in a second, all visitors together: 1,000 under `standard`. Visitors above it get `429` with the reason
+`domain_rate_exceeded`. For example, a news site expects 3,000 requests a second on a cell:
+
+1. An administrator sets **Requests per second per domain and cell** to 5,000 under **Platform settings**, **Account
+   limits**. This only allows a higher value.
+2. On the domain, choose **Security profile and limits**, select **Advanced**, and set **Requests per second for the
+   domain** to 4,000.
+3. It took effect when `domain_rate_exceeded` no longer appears in the domain's request logs at busy times.
 
 Choose **Security profile and limits** on the domain, or use
 `PATCH /api/domains/{domain}/security`. The exact ceilings are in

@@ -93,7 +93,9 @@ See [Listed networks](../../guides/security.md#listed-networks).
 **Account limits** caps what one domain user or one domain can hold: domains
 per user, DNS records, proxied records, firewall rules, and request rules per
 domain, and API writes to one domain each minute. A lowered cap keeps what a
-domain already has and refuses only new items.
+domain already has and refuses only new items. **Requests per second per domain and cell** is the highest request limit
+a domain with the **Advanced** security profile may choose. Raise it before you give a busy site more room; see
+[Security profile and limits](../../guides/security.md#profiles).
 
 **Change log** holds **Recompile chunk (domains)**: how many domains one job writes to the
 [change log](../../architecture/change-log.md) at a time when the record format changes. It is 1,000 by default and
