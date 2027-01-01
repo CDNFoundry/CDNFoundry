@@ -45,7 +45,7 @@ backend docker-streams
     timeout server 0
 
 frontend dockerfrontend
-    bind ${BIND_CONFIG}
+    bind [::]:2375 v4v6
     acl method_get method GET
     acl path_ping path_reg -i ^(/v[0-9.]+)?/_ping$
     acl path_version path_reg -i ^(/v[0-9.]+)?/version$

@@ -127,7 +127,7 @@ def main() -> int:
     results: dict = {"allowed": {}, "refused": {}, "isolation": {}}
     failures: list[str] = []
     try:
-        busybox = "busybox:1.37.0-musl"
+        busybox = "busybox:1.38.0-musl"
         client_image = pinned("python:3.13-alpine")
         if args.proxy_container:
             proxy = args.proxy_container
@@ -137,9 +137,12 @@ def main() -> int:
             docker("network", "create", "--internal", network)
             NETWORKS.append(network)
             proxy = f"cdnf-e2e-proxy-{RUN}"
-            docker("run", "-d", "--name", proxy, "--network", network, "-e", "LOG_LEVEL=info", "-e", "SOCKET_PATH=/var/run/docker.sock",
+            # Started the way compose.prod.yml starts it, with a read-only root file system.
+            docker("run", "-d", "--name", proxy, "--network", network,
+                   "--read-only", "--tmpfs", "/run", "--tmpfs", "/tmp", "--cap-drop", "ALL", "--entrypoint", "haproxy",
                    "-v", "/var/run/docker.sock:/var/run/docker.sock:ro",
-                   "-v", f"{ROOT / 'docker/docker-socket-proxy/haproxy.cfg.template'}:/usr/local/etc/haproxy/haproxy.cfg.template:ro", pinned("tecnativa/docker-socket-proxy:"))
+                   "-v", f"{ROOT / 'docker/docker-socket-proxy/haproxy.cfg.template'}:/usr/local/etc/haproxy/haproxy.cfg.template:ro", pinned("tecnativa/docker-socket-proxy:"),
+                   "-W", "-db", "-f", "/usr/local/etc/haproxy/haproxy.cfg.template")
             CREATED.append(proxy)
             results["isolation"]["internal_network"] = docker("network", "inspect", "-f", "{{.Internal}}", network) == "true"
             results["isolation"]["published_ports"] = docker("inspect", "-f", "{{json .HostConfig.PortBindings}}", proxy) in ("{}", "null")

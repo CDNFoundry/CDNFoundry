@@ -1143,12 +1143,8 @@ services:
     logging: *bounded-logging
     image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
     profiles: [logs]
-    # The image writes its configuration beside the template, which a read-only root file system refuses, so it goes to /tmp.
-    entrypoint: [sh, -c]
-    command:
-      - |
-        sed 's/$${BIND_CONFIG}/[::]:2375 v4v6/g' /usr/local/etc/haproxy/haproxy.cfg.template > /tmp/haproxy.cfg
-        exec haproxy -W -db -f /tmp/haproxy.cfg
+    # The image's own start writes a configuration file, which a read-only root file system refuses. Ours needs no values filled in.
+    entrypoint: [haproxy, -W, -db, -f, /usr/local/etc/haproxy/haproxy.cfg.template]
     environment:
       # Container listing, logs, and events are all the log collector reads. Everything else is refused.
       CONTAINERS: "1"
