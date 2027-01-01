@@ -84,6 +84,10 @@ those.
   deleted domain do not count, and their retry is refused with `409`.
 - A failed origin test (`edge.origin_test`) describes the customer's origin. It
   does not change platform health.
+- A failed nameserver check (`domain.nameservers_verify`) does not change platform health either. Example: a user adds
+  a domain they do not own, so its nameservers never point here. The domain page shows that the check failed, and nobody
+  is alerted. The same holds for a failed log export, Investigate lookup, or Internet Intelligence lookup or measurement:
+  the account that asked for it can try again.
 - The `CDNFoundryFailedOperations` alert counts unresolved failures from the last
   60 minutes by default (`failed_operations_window_minutes`). It can clear while
   the failure is still unresolved in the panel.
