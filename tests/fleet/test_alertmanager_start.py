@@ -30,8 +30,9 @@ def run_start(tmp_path: Path, environment: dict[str, str]) -> tuple[subprocess.C
 def test_by_default_every_receiver_posts_to_the_control_receiver_with_the_monitoring_token(tmp_path: Path) -> None:
     done, config = run_start(tmp_path, {})
     assert done.returncode == 0, done.stderr
-    assert {r["name"] for r in config["receivers"]} == {"noc", "soc", "platform"}
-    for receiver in config["receivers"]:
+    assert {r["name"] for r in config["receivers"]} == {"noc", "soc", "platform", "trial"}
+    assert [r for r in config["receivers"] if r["name"] == "trial"] == [{"name": "trial"}], "an alert on trial notifies nobody"
+    for receiver in (r for r in config["receivers"] if r["name"] != "trial"):
         hook = receiver["webhook_configs"][0]
         assert hook["url_file"].endswith("receiver-url") and hook["send_resolved"] is True
         assert hook["http_config"]["authorization"]["credentials_file"] == "/run/secrets/metrics-token"
