@@ -983,7 +983,7 @@ local function build_limit_key_function()
     if #refused > 0 then ngx.log(ngx.ERR, "EDGE_IPV6_EXACT_CIDRS ignores ", #refused, " entries that are not IPv6 networks or exceed the limit of ", client_keys.MAXIMUM_EXCEPTIONS) end
     local compute = client_keys.new({pack = packed_address, prefix = prefix, exceptions = exceptions})
     -- The key of an address never changes while the worker runs, so recent ones are remembered (bounded, least recently used).
-    local memo = require("resty.lrucache").new(4096)
+    local memo = require("lru").new(4096)
     return function(value)
         if value == nil then return compute(value) end
         local key = memo:get(value)
@@ -1153,10 +1153,10 @@ function M.store_attach(decoded)
         return nil, "runtime store is older than the cell file"
     end
     if not S.hosts then
-        local lrucache = require "resty.lrucache"
-        S.hosts = lrucache.new(S.host_entries)
-        S.lists = lrucache.new(S.host_entries)
-        S.certificates = lrucache.new(S.certificate_entries)
+        local lru = require "lru"
+        S.hosts = lru.new(S.host_entries)
+        S.lists = lru.new(S.host_entries)
+        S.certificates = lru.new(S.certificate_entries)
     end
     S.active, S.cell = true, info.cell
     S.epoch = S.epoch + 1

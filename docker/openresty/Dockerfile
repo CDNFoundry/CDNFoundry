@@ -116,6 +116,7 @@ COPY docker/openresty/cache_key.lua /etc/cdnfoundry/cache_key.lua
 COPY docker/openresty/waf_body.lua /etc/cdnfoundry/waf_body.lua
 COPY docker/openresty/safe_upload.lua /etc/cdnfoundry/safe_upload.lua
 COPY docker/openresty/domain_budget.lua /etc/cdnfoundry/domain_budget.lua
+COPY docker/openresty/lru.lua /etc/cdnfoundry/lru.lua
 COPY docker/openresty/client_key.lua /etc/cdnfoundry/client_key.lua
 COPY docker/openresty/ip_list.lua /etc/cdnfoundry/ip_list.lua
 COPY docker/openresty/crawler.lua /etc/cdnfoundry/crawler.lua
