@@ -343,6 +343,7 @@ def parser() -> argparse.ArgumentParser:
     links.add_argument("--range4", help="IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses")
     links.add_argument("--range6", help="IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64)")
     links.add_argument("--port", type=int, help="First UDP port of the tunnel (default 51830)")
+    links.add_argument("--encrypt", choices=("on", "off"), help="plan and apply: send database, cache, queue, and application traffic between hosts through the WireGuard tunnel, also where a private path exists (on for a network that is set up for the first time; otherwise unchanged)")
     links.add_argument("--node", action="append", help="rotate: only these nodes (default every node with a tunnel)")
     links.add_argument("--json", action="store_true", help="Print the result as JSON")
 
@@ -1656,7 +1657,8 @@ def _object_store(args: argparse.Namespace, engine: Any) -> int:
 def _network(args: argparse.Namespace, engine: Any) -> int:
     ops = engine.network_ops()
     action = args.network_action
-    options = {"range4": args.range4, "range6": args.range6, "port": args.port}
+    options = {"range4": args.range4, "range6": args.range6, "port": args.port,
+               "encrypt": None if args.encrypt is None else args.encrypt == "on"}
     if action == "status":
         result = ops.status()
         if args.json:

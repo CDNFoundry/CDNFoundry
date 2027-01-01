@@ -741,12 +741,17 @@ def _pop() -> Field:
     return Field("target", "PoP", "select", "pops", True)
 
 
+_ENCRYPT = Field("--encrypt", "Encrypt data between hosts", "select", ("on", "off"),
+                 hint="Databases, caches, queues and application servers use the tunnel even where a private path exists. Empty keeps the current choice.")
+
 NETWORKS = (
     command("network-status", "/network", "Check every link", "Reads each private link and says which have a problem.", "network status", button="Check"),
     command("network-plan", "/network", "Show the private network plan", "Shows the path of every pair of nodes. Nothing changes.", "network plan",
-            Field("--range4", "IPv4 tunnel range", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"), button="Show plan"),
+            Field("--range4", "IPv4 tunnel range", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"),
+            _ENCRYPT, button="Show plan"),
     command("network-apply", "/network", "Set up the private network", "Accepts the plan and moves the services onto the private paths. Connections between hosts restart.", "network apply",
-            Field("--range4", "IPv4 tunnel range", hint="Fixed once nodes have addresses.", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"), confirm="APPLY", button="Apply"),
+            Field("--range4", "IPv4 tunnel range", hint="Fixed once nodes have addresses.", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"),
+            _ENCRYPT, confirm="APPLY", button="Apply"),
     command("network-rotate", "/network", "Renew the keys", "Makes new tunnel keys. Links reconnect.", "network rotate", Field("--node", "Only these nodes (space separated)", "lines", placeholder="edge-1 edge-2"), confirm="ROTATE", button="Renew keys"),
     command("network-rollback", "/network", "Undo the last network change", "Restores the previous paths.", "network rollback", confirm="ROLLBACK", button="Undo"),
     command("network-disable", "/network", "Turn the private network off", "Services return to the public addresses. Connections between hosts restart.", "network disable", confirm="DISABLE", button="Turn off"),

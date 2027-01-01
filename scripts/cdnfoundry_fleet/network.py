@@ -30,6 +30,11 @@ MIN_MTU, MAX_MTU = 1280, 1420
 OVERHEAD = 80  # WireGuard over IPv6, the larger of the two
 CARRIER_GRADE = ipaddress.ip_network("100.64.0.0/10")
 PRIVATE_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"))
+# Why a running service keeps an unencrypted path after encryption is turned on, and how to move it.
+HELD_PATHS = {
+    "standby": "The databases of the standby know each other by these addresses. Remove the standby and add it again to move it into the tunnel.",
+    "database": "The running database cluster knows its members by these addresses. Turn failover off, run `network apply`, and turn it on again to move it into the tunnel.",
+}
 EDGE_ROLES = ("edge", "dns-edge")
 DNS_ROLES = ("dns", "dns-edge")
 
@@ -46,6 +51,17 @@ def enabled(state: dict[str, Any]) -> bool:
 def settings(state: dict[str, Any]) -> dict[str, Any]:
     current = section(state)
     return {"range4": current.get("range4", DEFAULT_RANGE4), "range6": current.get("range6", DEFAULT_RANGE6), "port": int(current.get("port", DEFAULT_PORT))}
+
+
+def encryption_choice(state: dict[str, Any]) -> dict[str, bool]:
+    """The operator's choice, or nothing. A fleet whose network is older than the choice has none and keeps its paths."""
+    current = section(state)
+    return {"encrypt": bool(current["encrypt"])} if "encrypt" in current else {}
+
+
+def encrypts(state: dict[str, Any]) -> bool:
+    """Whether database, cache, and application traffic between hosts must travel in a WireGuard tunnel."""
+    return bool(encryption_choice(state).get("encrypt"))
 
 
 def pair(a: str, b: str) -> str:
@@ -68,7 +84,7 @@ def validate(state: dict[str, Any]) -> None:
     current = section(state)
     if not current:
         return
-    if not isinstance(current.get("enabled", False), bool):
+    if not isinstance(current.get("enabled", False), bool) or not isinstance(current.get("encrypt", False), bool):
         raise ValidationError("Invalid private network settings")
     validate_settings(**settings(state))
     for name, link in current.get("links", {}).items():
@@ -86,6 +102,7 @@ class Want:
 
     accepts: dict[str, set[tuple[int, str]]] = field(default_factory=dict)
     groups: set[str] = field(default_factory=set)
+    plain: bool = False  # carries database, cache, queue, or application data that the services themselves do not encrypt
 
 
 def _enabled_nodes(state: dict[str, Any], *roles: str) -> list[dict[str, Any]]:
@@ -124,7 +141,7 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
     """Every pair that needs a path, from the roles and features of the inventory."""
     wants: dict[str, Want] = {}
 
-    def need(source: str, target: str, ports: Iterable[tuple[int, str]] = (), group: str = "") -> None:
+    def need(source: str, target: str, ports: Iterable[tuple[int, str]] = (), group: str = "", plain: bool = False) -> None:
         if source == target:
             return
         want = wants.setdefault(pair(source, target), Want())
@@ -132,6 +149,7 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
         want.accepts.setdefault(target, set()).update(ports)
         if group:
             want.groups.add(group)
+        want.plain = want.plain or plain
 
     def tcp(*ports: int) -> list[tuple[int, str]]:
         return [(port, "tcp") for port in ports]
@@ -140,18 +158,18 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
     controls = [n["name"] for n in nodes if n["role"] == "control"]
     if ha.enabled(state):
         for source, target in itertools.permutations(controls, 2):
-            need(source, target, tcp(ha.CONTROL_DB_PORT, ha.PDNS_DB_PORT, ha.VALKEY_PORT))
+            need(source, target, tcp(ha.CONTROL_DB_PORT, ha.PDNS_DB_PORT, ha.VALKEY_PORT), plain=True)
     from . import application  # application asks this module for addresses
 
     for node in application.nodes(state):
         for control in controls:
-            need(control, node["name"], tcp(application.WEB_PORT))
-            need(node["name"], control, tcp(*(published for published, _ in application.LISTENERS.values())))
+            need(control, node["name"], tcp(application.WEB_PORT), plain=True)
+            need(node["name"], control, tcp(*(published for published, _ in application.LISTENERS.values())), plain=True)
     # A replacement member is in the plan disabled, and needs its path before it is switched in.
     members = [name for name, node in sorted(state["nodes"].items()) if node["role"] == database_cluster.ROLE]
     if members:
         for source, target in itertools.permutations([*controls, *members], 2):
-            need(source, target, tcp(*database_cluster.CLUSTER_PORTS), group="database")
+            need(source, target, tcp(*database_cluster.CLUSTER_PORTS), group="database", plain=True)
     if store_kind(state) == "distributed" and state["features"]["object_store"].get("network"):
         stores = [n["name"] for n in nodes if n["role"] == STORE_ROLE]
         for source, target in itertools.permutations(stores, 2):
@@ -168,7 +186,7 @@ def wanted(state: dict[str, Any]) -> dict[str, Want]:
     for name in clickhouse_cluster.member_names(state):
         for port, sources in clickhouse_cluster.listeners(state, name, monitoring_host(state)):
             for source in sources:
-                need(source, name, tcp(port))
+                need(source, name, tcp(port), plain=True)
     if hub_telemetry.present(state):
         for node in (n for n in nodes if n["role"] in hub_telemetry.SENDER_ROLES):
             for hub in hub_telemetry.hubs_for(state, node):
@@ -343,6 +361,7 @@ class Plan:
     nodes: dict[str, dict[str, Any]] = field(default_factory=dict)
     next_index: int = 1
     refusals: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
     def describe(self) -> list[str]:
         if self.refusals:
@@ -353,12 +372,13 @@ class Plan:
         for name, link in sorted(self.links.items()):
             a, b = name.split("|")
             lines.append(f"  {a} <-> {b}: {link['path']}" + (f" over IPv{link['family']}" if link["path"] == "tunnel" else "")
-                         + f" ({a} {link['addresses'][a]}, {b} {link['addresses'][b]})")
+                         + f" ({a} {link['addresses'][a]}, {b} {link['addresses'][b]})"
+                         + (", not encrypted" if link.get("encrypted") is False else ""))
         tunnelled = sorted({part for name, link in self.links.items() if link["path"] == "tunnel" for part in name.split("|")})
         if tunnelled:
             lines.append(f"WireGuard is installed or kept on: {', '.join(tunnelled)}.")
             lines += [f"  {n}: interface {self.nodes[n]['interface']}, UDP {self.nodes[n]['port']}, open to its peers only; MTU {self.nodes[n]['mtu']}" for n in tunnelled]
-        return lines
+        return lines + self.notes
 
 
 def tunnel_address(state: dict[str, Any], index: int, version: int = 4) -> str:
@@ -389,6 +409,36 @@ def assign(state: dict[str, Any], names: Iterable[str], facts: dict[str, dict[st
     return {name: entry for name, entry in nodes.items() if name in state["nodes"]}, index
 
 
+def _running_path(state: dict[str, Any], name: str, want: Want) -> str:
+    """"tunnel" or "other" when a running service already depends on the address of this path, else "".
+
+    The replicas of a standby and the members of a running database cluster know each other by address, so neither changes its
+    path while it runs.
+    """
+    a, b = name.split("|")
+    if state["nodes"][a]["role"] == state["nodes"][b]["role"] == "control" and ha.enabled(state):
+        values = [ha.replication_address(state, node) for node in (a, b)]
+        if all(values):
+            inside = all(ipaddress.ip_address(v) in ipaddress.ip_network(settings(state)["range4"]) for v in values)
+            return "tunnel" if inside else "other"
+    if "database" in want.groups and database_cluster.active(state):
+        links = [link for link in section(state).get("links", {}).values() if "database" in link.get("groups", [])]
+        return "tunnel" if links and all(link["path"] == "tunnel" for link in links) else "other"
+    return ""
+
+
+def unencrypted(state: dict[str, Any]) -> dict[str, str]:
+    """The pairs whose database, cache, or application traffic Fleet does not know to be encrypted, and the service that holds each path in place."""
+    links = section(state).get("links", {}) if enabled(state) else {}
+    found = {}
+    for name, want in wanted(state).items():
+        link = links.get(name, {})
+        if want.plain and link.get("path") != "tunnel" and not link.get("encrypted"):
+            held = _running_path(state, name, want)
+            found[name] = ("database" if "database" in want.groups else "standby") if held == "other" else ""
+    return found
+
+
 def choose(state: dict[str, Any], facts: dict[str, dict[str, Any]], proofs: dict[str, tuple[str, str, bool]]) -> Plan:
     """The path of every wanted pair.
 
@@ -398,8 +448,11 @@ def choose(state: dict[str, Any], facts: dict[str, dict[str, Any]], proofs: dict
     plan = Plan()
     wants = wanted(state)
     plan.refusals += [f"{reason}. Choose another range with --range4 or --range6." for reason in overlap(state, facts)]
+    hand_made = {(name, item["address"]) for name, host in facts.items() for item in host.get("addresses", [])
+                 if item.get("kind") == "wireguard" and not item.get("ours")}
     for name, want in wants.items():
         a, b = name.split("|")
+        running = _running_path(state, name, want)
         given = {node: entered(state, node, other) for node, other in ((a, b), (b, a))}
         if all(given.values()):
             link = {"path": "entered", "addresses": given}
@@ -408,9 +461,18 @@ def choose(state: dict[str, Any], facts: dict[str, dict[str, Any]], proofs: dict
             link = {"path": "entered" if manual else "private", "addresses": {a: first, b: second}}
         else:
             link = {"path": "tunnel", "addresses": {}}
+        safe = link["path"] == "tunnel" or all(item in hand_made for item in link["addresses"].items())
+        if running == "tunnel" or (want.plain and not safe and encrypts(state) and not running):
+            link, safe = {"path": "tunnel", "addresses": {}}, True
+        if want.plain:
+            link["encrypted"] = safe
         link["groups"] = sorted(want.groups)
         plan.links[name] = link
     _settle_groups(state, plan)
+    if encrypts(state):
+        held = {service: sorted(name.replace("|", " <-> ") for name, link in plan.links.items() if link.get("encrypted") is False
+                                and ("database" in link["groups"]) == (service == "database")) for service in ("standby", "database")}
+        plan.notes += [f"Not encrypted: {', '.join(held[service])}. {HELD_PATHS[service]}" for service in held if held[service]]
     plan.nodes, plan.next_index = assign(state, {part for name in wants for part in name.split("|")}, facts)
     for name, link in plan.links.items():
         if link["path"] != "tunnel":
@@ -451,6 +513,8 @@ def _settle_groups(state: dict[str, Any], plan: Plan) -> None:
                 continue
         for link in members.values():
             link["path"], link["addresses"] = "tunnel", {}
+            if "encrypted" in link:
+                link["encrypted"] = True
 
 
 # -- the tunnel's firewall -----------------------------------------------------------------------------------
