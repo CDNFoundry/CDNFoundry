@@ -128,7 +128,7 @@ class Lab:
             docker("rm", "-fv", *names, check=False)
         volumes = docker("volume", "ls", "-q", "--filter", f"name=^{self.prefix}-").stdout.split()
         if volumes:
-            docker("volume", "rm", "-fv", *volumes, check=False)
+            docker("volume", "rm", "-f", *volumes, check=False)
         docker("network", "rm", self.network, check=False)
 
     def up(self) -> None:
@@ -248,8 +248,11 @@ class Lab:
         def post(index: int) -> None:
             body = json.dumps(self.zone_body(f"z{index}.example.test.", index, records)).encode()
             request = urllib.request.Request(f"http://{address}:8081/api/v1/servers/localhost/zones", data=body, method="POST", headers={"X-API-Key": API_KEY})
-            with urllib.request.urlopen(request, timeout=120) as response:
-                response.read()
+            try:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    response.read()
+            except urllib.error.HTTPError as error:
+                raise RuntimeError(f"zone {index}: {error.code} {error.read().decode(errors='replace')[:300]}") from error
 
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             list(pool.map(post, range(start, start + count)))
