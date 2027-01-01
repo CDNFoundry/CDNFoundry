@@ -14,6 +14,7 @@ import urllib.request
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+BUSYBOX = "busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
 RUNTIME_IMAGE = os.environ.get("CDNF_RUNTIME_IMAGE", "cdnfoundry/edge-runtime:e2e")
 from runtime_store_support import prepare, publish_runtime, store_mount  # noqa: E402
 BASE_URL = os.environ.get("CDNF_BASE_URL", "http://localhost:8080").rstrip("/")
@@ -372,6 +373,14 @@ def main() -> None:
             )
             assert "client_rate_exceeded" in rate_results.stdout, rate_results.stdout
             status(curl("healthy.example"), 200)
+
+            # A request Nginx cannot parse is the client's error, never a 500 that looks like a fault of the platform.
+            for line, expected in (("CONNECT healthy.example:443 HTTP/1.1", 405), ("CONNECT / HTTP/1.1", 400), ("GARBAGE", 400),
+                                   ("GET /%zz HTTP/1.1", 400), ("GET /../../x HTTP/1.1", 400), ("GET /" + "a" * 9000 + " HTTP/1.1", 414)):
+                answer = subprocess.run(["docker", "run", "--rm", "-i", "--network", f"container:{NAME}", "--entrypoint", "nc", BUSYBOX, "-w", "3", "127.0.0.1", "8080"],
+                                        input=f"{line}\r\nHost: healthy.example\r\nConnection: close\r\n\r\n", capture_output=True, text=True, timeout=60).stdout
+                assert answer.startswith(f"HTTP/1.1 {expected} ") and '"reference"' in answer, (line[:40], answer[:300])
+            status(curl("healthy.example", path="/.cdnf/unreadable-request"), 404)
 
             # The domain's own limit counts every client together, so each request here comes from another one.
             for name, allowed in (("domain-rate.example", 3), ("derived-rate.example", 9)):
