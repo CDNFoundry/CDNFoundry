@@ -191,7 +191,7 @@ class Lab:
             "LIGHTNING_STREAM_CREATE_BUCKET": "true" if kind == "primary" else "false",
             "LIGHTNING_STREAM_CLEANUP": "true" if kind == "primary" else "false",
         }
-        args = ["run", "-d", "--name", stream, "--network", self.network, "--memory", stream_memory, "-v", f"{volume}:/var/lib/powerdns-lmdb",
+        args = ["run", "-d", "--read-only", "--tmpfs", "/tmp", "--name", stream, "--network", self.network, "--memory", stream_memory, "-v", f"{volume}:/var/lib/powerdns-lmdb",
                 "-v", f"{ROOT / 'docker/lightning-stream/lightningstream.yaml'}:/etc/lightningstream.yaml:ro", "-v", f"{secrets}:/run/secrets:ro"]
         for key, value in environment.items():
             args += ["-e", f"{key}={value}"]
