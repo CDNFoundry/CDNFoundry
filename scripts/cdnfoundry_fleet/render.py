@@ -351,7 +351,7 @@ class Renderer:
                     pdns_env.pop(setting, None)
                 # Supplementary group matches the activated secret file. Keep the
                 # image's non-root service user without exposing credentials to all users.
-                services[service].setdefault("group_add", []).append("82")
+                services[service]["group_add"] = sorted({*services[service].get("group_add", []), "82"})
         ha.apply_compose(state, node, services)
         if node["role"] == "usage":
             self._apply_usage_database(state, node, services)

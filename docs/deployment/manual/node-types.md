@@ -84,7 +84,7 @@ It is the only layout that uses scripts from the repository, in `deploy/producti
 | `secrets/valkey.conf` | On both: `requirepass` and `masterauth`. On the standby also `replicaof <active private address> 6379` |
 | `compose.override.yml` | Publishes the replication listeners and mounts the files (below) |
 
-`control-2` uses the same secrets as `control-1`: copy `/etc/cdnfoundry` and `.env.prod`. The scripts run `docker compose --env-file .env.prod` without `-f` and look for `pki/` and `secrets/` beside it, so give them the names they expect. Compose then also reads `compose.override.yml`. On both hosts:
+`control-2` uses the same secrets and address lists as `control-1`: copy `/etc/cdnfoundry`, `.env.prod`, and `generated/`. The scripts run `docker compose --env-file .env.prod` without `-f` and look for `pki/` and `secrets/` beside it, so give them the names they expect. Compose then also reads `compose.override.yml`. On both hosts:
 
 ```bash
 cd /opt/cdnfoundry

@@ -796,6 +796,8 @@ services:
   pdns-primary:
     logging: *bounded-logging
     <<: *hardened
+    # Hosts keep the configuration, which may hold credentials, readable for group 82 only.
+    group_add: ["82"]
     mem_limit: 512m
     pids_limit: 256
     read_only: true
@@ -833,6 +835,8 @@ services:
   pdns-auth:
     logging: *bounded-logging
     <<: *hardened
+    # Hosts keep the configuration, which may hold credentials, readable for group 82 only.
+    group_add: ["82"]
     mem_limit: 512m
     pids_limit: 256
     read_only: true
