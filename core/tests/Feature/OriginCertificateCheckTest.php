@@ -236,6 +236,28 @@ class OriginCertificateCheckTest extends TestCase
         $this->view('filament.domain.origin-health', ['health' => OriginHealth::summarize($record)])->assertSee('Verification would pass.');
     }
 
+    public function test_the_key_exchange_of_an_origin_is_chosen_in_the_form_and_an_old_server_is_reported(): void
+    {
+        $this->submit($this->form(), 'www', ['verify_tls' => false, 'key_exchange' => 'classic'])->assertHasNoFormErrors();
+        $record = $this->domain->dnsRecords()->sole();
+        $this->assertSame('classic', $record->origin['key_exchange']);
+        $this->form()->mountTableAction('edit', $record)->assertSchemaStateSet(fn (array $state): array => ['origin.key_exchange' => 'classic']);
+        $this->form()->callTableAction('edit', $record, ['origin.key_exchange' => 'auto'])->assertHasNoFormErrors();
+        $this->assertArrayNotHasKey('key_exchange', $record->refresh()->origin);
+        $this->form()->mountTableAction('edit', $record)->assertSchemaStateSet(fn (array $state): array => ['origin.key_exchange' => 'auto']);
+
+        $record->requestOriginTest($this->owner);
+        $this->answer(['status' => 'healthy', 'tls_result' => 'unverified', 'key_exchange' => 'classic_only']);
+        $primary = OriginHealth::summarize($record->refresh())['roles']['primary'];
+        $this->assertSame(['healthy', 'classic_only'], [$primary['state'], $primary['key_exchange']['result']]);
+        $this->view('filament.domain.origin-health', ['health' => OriginHealth::summarize($record)])->assertSee('Your server does not support the newer key exchange.');
+
+        $this->travel(31)->seconds();
+        $record->requestOriginTest($this->owner);
+        $this->answer(['status' => 'healthy', 'tls_result' => 'unverified']);
+        $this->assertNull(OriginHealth::summarize($record->refresh())['roles']['primary']['key_exchange']);
+    }
+
     public function test_the_origin_of_a_wildcard_is_tested_with_a_name_under_it(): void
     {
         $record = $this->domain->dnsRecords()->create(['type' => 'A', 'mode' => 'proxied', 'name' => '*.certcheck.example', 'content' => '8.8.8.8', 'content_hash' => hash('sha256', '8.8.8.8'), 'ttl' => 60,

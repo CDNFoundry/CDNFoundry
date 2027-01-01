@@ -60,6 +60,15 @@
                         </dd>
                     </div>
                 @endif
+                @if (($keyExchange = $detail['key_exchange'] ?? null) !== null)
+                    <div class="cdn-dl-row" data-testid="origin-health-key-exchange-{{ $role }}">
+                        <dt>Key exchange</dt>
+                        <dd>
+                            <x-ui.status-pill tone="info" appearance="dot">Classic only</x-ui.status-pill>
+                            <span class="block">{{ $keyExchange['message'] }}</span>
+                        </dd>
+                    </div>
+                @endif
             </dl>
             @if (! empty($detail['signals']['active']['regions']))
                 <div class="cdn-panel-head"><p class="cdn-panel-title">Scheduled probe groups</p></div>

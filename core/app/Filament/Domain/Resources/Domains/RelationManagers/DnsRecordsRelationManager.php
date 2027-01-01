@@ -229,6 +229,8 @@ class DnsRecordsRelationManager extends RelationManager
                 Toggle::make('origin.verify_tls')->label('Verify origin TLS')->default(true)
                     ->helperText('The edge checks that your server has a valid certificate for the TLS server name, so nobody between them can pretend to be your server. Turn it off only for a self-signed certificate: the connection stays encrypted, but the edge does not know who answers.')
                     ->visible(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https'),
+                FilamentHelp::keyExchange('origin.key_exchange')
+                    ->visible(fn ($get): bool => $get('mode') === 'proxied' && $get('origin.scheme') === 'https'),
                 Toggle::make('origin.websocket')->label('Allow WebSocket upgrade')->default(false)->visible(fn ($get): bool => $get('mode') === 'proxied'),
                 Grid::make(['default' => 1, 'sm' => 3])->schema([
                     TextInput::make('origin.connect_timeout_ms')->label('Connect timeout (ms)')->numeric()->default(2000)->minValue(100)->maxValue(10000)->visible(fn ($get): bool => $get('mode') === 'proxied'),
@@ -269,6 +271,8 @@ class DnsRecordsRelationManager extends RelationManager
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled') && $get('origin.backup.scheme') === 'https'),
                     Toggle::make('origin.backup.verify_tls')->label('Verify backup TLS')->default(true)
                         ->helperText('Off: encrypted, but the edge does not know who answers.')
+                        ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled') && $get('origin.backup.scheme') === 'https'),
+                    FilamentHelp::keyExchange('origin.backup.key_exchange', 'Backup key exchange')
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled') && $get('origin.backup.scheme') === 'https'),
                     TextInput::make('origin.backup.connect_timeout_ms')->label('Backup connect timeout (ms)')->numeric()->default(2000)->minValue(100)->maxValue(10000)
                         ->visible(fn ($get): bool => $get('mode') === 'proxied' && (bool) $get('origin.backup_enabled')),
@@ -785,7 +789,7 @@ class DnsRecordsRelationManager extends RelationManager
         try {
             return DnsRecordData::validate($input, $zone, $verified);
         } catch (ValidationException $exception) {
-            $originFields = ['host', 'port', 'scheme', 'host_header', 'sni', 'verify_tls', 'connect_timeout_ms', 'response_timeout_ms', 'retry_count', 'websocket', 'health_check'];
+            $originFields = ['host', 'port', 'scheme', 'host_header', 'sni', 'verify_tls', 'key_exchange', 'connect_timeout_ms', 'response_timeout_ms', 'retry_count', 'websocket', 'health_check'];
             $messages = [];
             foreach ($exception->errors() as $field => $errors) {
                 $root = explode('.', $field, 2)[0];

@@ -157,7 +157,7 @@ final class OriginProbeOutcome
             'observer' => $representative['edge'] ?? null, 'at' => now()->toIso8601String(),
             'latency_ms' => $result['latency_ms'] ?? null, 'http_status' => $result['http_status'] ?? null,
             'failure_reason' => $result['failure_reason'] ?? null, 'resolved_address' => $result['resolved_address'] ?? null, 'tls_result' => $result['tls_result'] ?? null,
-            ...OriginHealth::certificateFacts($result),
+            ...OriginHealth::tlsFacts($result),
             'scope' => $scope, 'failed_groups' => implode(',', $failedGroups), 'not_monitored' => implode(',', $notMonitored),
             'regions' => array_values($regions),
             'worker_faults' => count(array_unique($workerFaults)), 'failure_streak' => $streak,

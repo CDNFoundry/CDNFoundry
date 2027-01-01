@@ -12,7 +12,8 @@ final class OriginData
 {
     /**
      * Validate an origin. `$existing` is the stored origin on an update: an omitted `verify_tls`
-     * keeps the stored value, and on create an omitted value is false.
+     * keeps the stored value, and on create an omitted value is false. An omitted `key_exchange` keeps the stored
+     * value too; `auto` is not stored, so an origin that never chose looks the same as before the choice existed.
      *
      * `$wildcard` is the name of a wildcard record. Its Host header and SNI may be that name, which makes the edge send
      * the hostname the visitor asked for.
@@ -111,6 +112,7 @@ final class OriginData
             'host_header' => ['required', 'string', 'max:253'],
             'sni' => ['nullable', 'string', 'max:253'],
             'verify_tls' => ['required', 'boolean'],
+            'key_exchange' => ['sometimes', 'nullable', 'in:auto,classic'],
             'connect_timeout_ms' => ['required', 'integer', 'between:100,10000'],
             'response_timeout_ms' => ['required', 'integer', 'between:500,60000'],
             'retry_count' => ['required', 'integer', 'between:0,2'],
@@ -142,6 +144,8 @@ final class OriginData
             throw new ValidationException($validator);
         }
 
+        $classic = $input['scheme'] === 'https' && ($input['key_exchange'] ?? $existing['key_exchange'] ?? 'auto') === 'classic';
+
         return [
             'host' => strtolower(trim($input['host'], '[]')),
             'port' => (int) $input['port'], 'scheme' => $input['scheme'],
@@ -155,6 +159,7 @@ final class OriginData
                 'enabled' => (bool) $input['health_check']['enabled'], 'path' => $input['health_check']['path'],
                 'interval_seconds' => (int) $input['health_check']['interval_seconds'],
             ] : null,
+            ...($classic ? ['key_exchange' => 'classic'] : []),
         ];
     }
 

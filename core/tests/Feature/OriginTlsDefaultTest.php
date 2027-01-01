@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Domain;
 use App\Models\User;
 use App\Support\OriginData;
+use App\Support\OriginMonitoring;
+use App\Support\OriginPoolData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
@@ -35,6 +37,29 @@ class OriginTlsDefaultTest extends TestCase
         $this->assertTrue($updated['verify_tls']);
         $this->assertTrue($updated['backup']['verify_tls']);
         $this->assertFalse(OriginData::validate($input)['verify_tls']);
+    }
+
+    public function test_the_key_exchange_is_stored_only_when_it_is_classic(): void
+    {
+        foreach ([[], ['key_exchange' => null], ['key_exchange' => 'auto'], ['key_exchange' => 'classic', 'scheme' => 'http', 'port' => 80]] as $input) {
+            $this->assertArrayNotHasKey('key_exchange', OriginData::validate($this->origin($input)));
+        }
+        $stored = OriginData::validate($this->origin(['key_exchange' => 'classic', 'backup' => $this->origin(['host' => '1.1.1.1', 'key_exchange' => 'classic']), 'failover' => $this->failover()]));
+        $this->assertSame(['classic', 'classic'], [$stored['key_exchange'], $stored['backup']['key_exchange']]);
+
+        // Left out on an update it stays; `auto` removes it.
+        $again = array_diff_key($stored, ['key_exchange' => 0]);
+        unset($again['backup']['key_exchange']);
+        $this->assertSame($stored, OriginData::validate($again, $stored));
+        $this->assertArrayNotHasKey('key_exchange', OriginData::validate(['key_exchange' => 'auto'] + $again, $stored));
+        $this->assertNotSame(OriginMonitoring::fingerprint($stored, []), OriginMonitoring::fingerprint($again, []));
+
+        $pool = OriginPoolData::validate(['name' => 'eu', 'origins' => [$this->origin(['key_exchange' => 'classic', 'weight' => 1]), $this->origin(['host' => '1.1.1.1', 'weight' => 1])]]);
+        $this->assertSame('classic', $pool['origins'][0]['endpoint']['key_exchange']);
+        $this->assertArrayNotHasKey('key_exchange', $pool['origins'][1]['endpoint']);
+
+        $this->expectException(ValidationException::class);
+        OriginData::validate($this->origin(['key_exchange' => 'hybrid']));
     }
 
     public function test_enabling_verification_still_requires_a_server_name_and_a_malformed_value_is_rejected(): void

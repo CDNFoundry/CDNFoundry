@@ -75,6 +75,7 @@ class OriginPoolsRelationManager extends RelationManager
                     TextInput::make('sni')->label('TLS server name')->maxLength(253)->placeholder('Same as the Host header')->visible(fn (Get $get): bool => $get('scheme') !== 'http'),
                     Toggle::make('verify_tls')->label(FilamentHelp::label('Verify the certificate', 'The edge checks that the server has a valid certificate for its TLS server name. Turn it off only for a self-signed certificate.'))->default(true)->visible(fn (Get $get): bool => $get('scheme') !== 'http'),
                     Toggle::make('enabled')->label('Enabled')->default(true),
+                    FilamentHelp::keyExchange('key_exchange')->visible(fn (Get $get): bool => $get('scheme') !== 'http'),
                     Section::make('Timeouts and retries')->compact()->collapsed()->columnSpanFull()->columns(['default' => 1, 'sm' => 2])->schema([
                         TextInput::make('connect_timeout_ms')->label('Connect timeout (ms)')->integer()->required()->minValue(100)->maxValue(10000)->default(1000),
                         TextInput::make('response_timeout_ms')->label('Response timeout (ms)')->integer()->required()->minValue(500)->maxValue(60000)->default(5000),

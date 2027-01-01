@@ -1012,6 +1012,7 @@ class EdgeAgentController extends Controller
             'result.http_status' => ['nullable', 'integer', 'between:100,599'],
             'result.certificate' => ['nullable', Rule::in(OriginCertificateCheck::RESULTS)], 'result.certificate_expires_at' => ['nullable', 'date_format:Y-m-d\TH:i:s\Z'],
             'result.certificate_names' => ['nullable', 'array', 'max:5'], 'result.certificate_names.*' => ['string', 'max:255'],
+            'result.key_exchange' => ['nullable', 'in:classic_only'],
             'result.failure_reason' => ['nullable', 'in:dns_resolution_failed,blocked_destination,connect_timeout,connect_failed,tls_verification_failed,tls_handshake_failed,response_timeout,invalid_response,http_status_unhealthy,task_cancelled,task_expired,task_replayed,worker_unavailable,worker_busy'],
         ] : [
             'result.status' => ['required', 'in:completed,failed'],

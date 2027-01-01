@@ -20279,6 +20279,17 @@
                                     "verify_tls": {
                                         "type": "boolean"
                                     },
+                                    "key_exchange": {
+                                        "enum": [
+                                            "auto",
+                                            "classic",
+                                            null
+                                        ],
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
                                     "connect_timeout_ms": {
                                         "type": "integer",
                                         "minimum": 100,
