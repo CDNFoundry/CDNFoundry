@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { adminPassword, column, expectAccessible, openTab, settle, signIn } from './helpers';
 
@@ -80,4 +81,32 @@ test('a cell without a dataset report is visibly unknown', async ({ page }) => {
     await column(page, /IP lists/).scrollIntoViewIfNeeded();
     await expect(column(page, /IP lists/)).toBeInViewport();
     await expect(page).toHaveScreenshot('unreported-cell-datasets.png', { fullPage: true });
+});
+
+test('the edges list names the identity authority of each host while it is being replaced', async ({ page }) => {
+    const replacement = (step: 'on' | 'off'): void => {
+        const output = execFileSync('docker', ['exec', '-e', 'HOME=/tmp', '-e', `STEP=${step}`, process.env.CDNF_BROWSER_CONTAINER ?? 'cdnfoundry-browser-app',
+            'php', 'artisan', 'tinker', "--execute=require '/tests/browser/identity-authorities.php'; echo 'changed';"], { encoding: 'utf8', timeout: 120_000 });
+        expect(output).toContain('changed');
+    };
+    await signIn(page, 'admin', 'admin@browser.test', adminPassword);
+    await page.goto('/admin/edges');
+    await settle(page);
+    await expect(column(page, /Identity authority/)).toHaveCount(0);
+    replacement('on');
+    try {
+        await page.goto('/admin/edges');
+        await settle(page);
+        await expect(page.getByTestId('edge-identity-authority-edge-frankfurt-a')).toContainText('New');
+        await expect(page.getByTestId('edge-identity-authority-edge-with-a-very-long-point-of-presence-name')).toContainText('Old');
+        await expect(page.getByTestId('edge-identity-authority-edge-singapore-a')).toContainText('Not enrolled');
+        await column(page, /Identity authority/).scrollIntoViewIfNeeded();
+        await expectAccessible(page);
+        await expect(page).toHaveScreenshot('edge-identity-authority.png', { fullPage: true });
+    } finally {
+        replacement('off');
+    }
+    await page.goto('/admin/edges');
+    await settle(page);
+    await expect(column(page, /Identity authority/)).toHaveCount(0);
 });
