@@ -695,7 +695,8 @@ With the default prefix a proxied response carries up to four short headers:
 No address, host name, cell, version, revision, rule detail or credential appears
 in any of them. The edge removes every header under the prefix that a client, an
 origin or a response rule supplies, so a visitor cannot be shown a forged value,
-and a response rule cannot name a header under the prefix. This holds while the
+and a response rule cannot name a header under the prefix. From a request it removes the
+headers of the table and `cdnf-diag-origin-status`, so an origin never receives a value that a client invented. This holds while the
 headers are switched off as well. The prefix must not start a name that HTTP, a
 cache, a browser policy, authentication, cookies or the platform own (`x-`,
 `content-`, `cache-`, `set-`, `sec-` and similar), and the internal control

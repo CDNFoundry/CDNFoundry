@@ -552,6 +552,24 @@ headers. It bounds request and response buffering, temporary storage, and origin
 connections. See [Cache and purge](cache.md) for cache admission and stale
 behavior.
 
+### Read the visitor's address at your origin {#visitor-address}
+
+Read the visitor's address from `X-Forwarded-For` or `Forwarded`. The edge writes both itself.
+
+Other proxies use other names for the same thing, such as `X-Real-IP`. The edge never sends those, and it removes them
+when a client does, because an origin that trusts one would believe any address the client writes. For example, a client
+sends `X-Real-IP: 10.0.0.1` to look like an internal machine. Your origin receives the request without that header and
+with the client's real address in `X-Forwarded-For`.
+
+Removed from every request: `X-Real-IP`, `X-Client-IP`, `Client-IP`, `X-Cluster-Client-IP`, `X-Original-Forwarded-For`,
+`X-Originating-IP`, `True-Client-IP`, `CF-Connecting-IP`, `CF-Connecting-IPv6`, and `Fastly-Client-IP`, and the edge's own
+[public headers](../reference/platform-settings.md#public-response-headers) such as `cdnf-ray`. Firewall and request
+rules can still match on what the client sent. If your application expects one of these names with a fixed value, a
+[request header rule](request-rules.md) can set it, except `X-Real-IP`, which is protected.
+
+If your domain sits behind another proxy of your own, that proxy must send the visitor in `X-Forwarded-For`, and you list
+its networks as trusted proxies.
+
 The cells serve HTTP/1.1 and HTTP/2 over TCP, and HTTP/3 only on a host where an
 operator turned it on ([HTTP/3](../operations/edge-host-network.md#http3)). An
 `Alt-Svc` header from the origin is removed before the response is cached or sent
