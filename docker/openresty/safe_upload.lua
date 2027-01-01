@@ -86,7 +86,7 @@ local function part_filename(disposition)
     return values.filename
 end
 
-local function multipart_files(boundary, body)
+local function multipart_files(boundary, body, every_part)
     local delimiter = "--" .. boundary
     if not starts_with(body, delimiter) then return nil, "malformed" end
     local files, position, parts = {}, #delimiter + 1, 0
@@ -124,24 +124,25 @@ local function multipart_files(boundary, body)
         if content_type and starts_with(content_type, "multipart/") then return nil, "unsupported_format" end
         local data_end = body:find("\r\n" .. delimiter, header_end + 4, true)
         if not data_end then return nil, "malformed" end
-        if filename ~= nil then
-            files[#files + 1] = {name = filename, data = body:sub(header_end + 4, data_end - 1)}
-        end
+        local data = body:sub(header_end + 4, data_end - 1)
+        if filename ~= nil or (every_part and data ~= "") then files[#files + 1] = {name = filename or "", data = data} end
         position = data_end + 2 + #delimiter
     end
 end
 
 -- The files a request carries: a list (possibly empty), or nil and why the cell cannot tell.
 function M.files(content_type, body, raw)
-    if raw then
+    local media = (content_type or ""):match("^%s*([^;%s]*)"):lower()
+    if raw and not starts_with(media, "multipart/") then
         return body == "" and {} or {{name = "", data = body}}
     end
-    local media = (content_type or ""):match("^%s*([^;%s]*)"):lower()
     if media == "multipart/form-data" then
         local values = parameters(content_type)
         local boundary = values and values.boundary
         if not boundary or boundary == "" or #boundary > 70 or boundary:find("[\r\n]") then return nil, "malformed" end
-        return multipart_files(boundary, body)
+        -- On an endpoint whose body is the file, a form is taken apart and every part is judged, named as a file or not: the
+        -- envelope around a file would otherwise hide it from the scanner.
+        return multipart_files(boundary, body, raw)
     end
     if body == "" or media == "application/x-www-form-urlencoded" or media == "application/json" then return {} end
     return nil, "unsupported_format"

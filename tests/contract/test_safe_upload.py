@@ -105,6 +105,17 @@ io.write(verdict, "\\n", reason, "\\n", table.concat(sent))
         self.assert_verdict(("allowed", "clean"), form(part("z.zip", zipped(1048576))), **limits)
         self.assert_verdict(("allowed", "clean"), form(part("z.zip", zipped(6 * 1048576)[:-10])), **limits)
 
+    def test_a_form_sent_to_a_raw_endpoint_is_taken_apart(self):
+        # A scanner sees only bytes: it does not find a file inside the envelope of a form, so each part is scanned on its own.
+        _, _, sent = self.inspect(form(part("a.txt", b"one"), part(None, b"two"), part(None, b"")), raw=True)
+        self.assertEqual(sent, b"zINSTREAM\0" + b"\0\0\0\x03one" + b"\0\0\0\0" + b"zINSTREAM\0" + b"\0\0\0\x03two" + b"\0\0\0\0")
+        self.assert_verdict(("blocked", "denied_extension"), form(part("shell.php", b"x")), raw=True)
+        self.assert_verdict(("unsupported", "malformed"), part("a.txt", b"x"), raw=True)
+        self.assert_verdict(("unsupported", "malformed"), b"not a form", raw=True)
+        self.assert_verdict(("unsupported", "unsupported_format"), form(part("a.txt", b"x")), "multipart/mixed; boundary=B", raw=True)
+        # Any other body is still one file as a whole.
+        self.assertEqual(self.inspect(b"hello", "application/octet-stream", raw=True)[2], b"zINSTREAM\0" + b"\0\0\0\x05hello" + b"\0\0\0\0")
+
     def test_every_file_must_be_clean(self):
         verdict, _, sent = self.inspect(form(part("a.txt", b"one"), part("b.txt", b"two")))
         self.assertEqual((verdict, sent.count(b"zINSTREAM")), ("allowed", 2))
