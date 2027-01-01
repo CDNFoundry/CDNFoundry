@@ -278,7 +278,7 @@ def plan_upgrade(nodes: dict[str, dict[str, Any]], current: dict[str, Any] | Non
             plan.steps.append(Step(f"{name}:switchover", name, "switchover", "planned switchover before upgrading the old active node"))
         drained = drain and role in {"edge", "dns-edge"}
         if drained:
-            plan.steps.append(Step(f"{name}:drain", name, "drain", "out of DNS before the restart"))
+            plan.steps.append(Step(f"{name}:drain", name, "drain", "out of DNS"))
         plan.steps.append(Step(f"{name}:activate", name, "activate"))
         plan.steps.append(Step(f"{name}:gate", name, "gate"))
         if drained:
