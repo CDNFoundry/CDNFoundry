@@ -540,7 +540,7 @@ def test_every_page_of_a_long_tag_list_is_read(monkeypatch) -> None:
              "https://registry-1.docker.io/v2/library/postgres/tags/list?last=18.6&n=1000": (["18.7-alpine3.24"], "")}
 
     def answer(url: str, **_options):
-        if "auth.docker.io" in url:
+        if url not in pages:
             return b'{"token": "anonymous"}', {}
         tags, link = pages[url]
         return json.dumps({"tags": tags}).encode(), {"link": link} if link else {}
