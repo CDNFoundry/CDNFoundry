@@ -61,6 +61,10 @@ x-core-env: &core-env
   FPM_LISTEN_ALIAS: core-fpm
   EDGE_IDENTITY_CA_PRIVATE_KEY: /run/secrets/edge-identity-ca.key
   EDGE_IDENTITY_CA_PRIVATE_KEY_PASSPHRASE: ${EDGE_IDENTITY_CA_PRIVATE_KEY_PASSPHRASE}
+  # Only while the identity authority is being replaced (docs/operations/identity-authority.md).
+  EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY: /run/secrets/edge-identity-next-ca.key
+  EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE: ${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE:-}
+  EDGE_IDENTITY_ISSUER: ${EDGE_IDENTITY_ISSUER:-current}
   CLICKHOUSE_URL: ${CLICKHOUSE_URL:?CLICKHOUSE_URL is required}
   CLICKHOUSE_DATABASE: cdnf
   CLICKHOUSE_USER: cdnf_reader
@@ -189,6 +193,7 @@ x-core: &core
     # The fleet CA that signed the usage database's server certificate, used when USAGE_DB_HOST names a dedicated usage database.
     - ${USAGE_DB_CA_FILE:-./pki/edge-server-ca.crt}:/run/secrets/usage-db-ca.crt:ro
     - ${EDGE_IDENTITY_CA_PRIVATE_KEY:?EDGE_IDENTITY_CA_PRIVATE_KEY is required}:/run/secrets/edge-identity-ca.key:ro
+    - ${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY:-/dev/null}:/run/secrets/edge-identity-next-ca.key:ro
     - ${EDGE_PROXY_SECRET_FILE:?EDGE_PROXY_SECRET_FILE is required}:/run/secrets/edge-proxy-secret.conf:ro
     - ${METRICS_TOKEN_FILE:?METRICS_TOKEN_FILE is required}:/run/secrets/metrics-token:ro
     - ${RESTIC_PASSWORD_FILE}:/run/secrets/restic-password:ro
