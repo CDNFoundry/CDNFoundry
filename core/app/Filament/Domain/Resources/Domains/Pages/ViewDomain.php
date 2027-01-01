@@ -63,6 +63,7 @@ use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
 use App\Support\SecurityRuleData;
 use App\Support\SensitiveDataCheckData;
+use App\Support\StrictTransport;
 use App\Support\ThreatLists\ListedNetworks;
 use App\Support\UploadedCertificate;
 use App\Support\VirtualPatches;
@@ -252,7 +253,8 @@ class ViewDomain extends ViewRecord
             ])->fillForm(fn (): array => ['mode' => $this->record->tls_mode])
                 ->action(function (array $data): void {
                     DB::transaction(function () use ($data): void {
-                        $domain = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
+                        $domain = Domain::query()->lockForUpdate()->findOrFail($this->domain()->id);
+                        StrictTransport::refuseWithoutTls($domain, $data['mode'], 'mountedActions.0.data.mode');
                         $certificateId = $data['mode'] === 'custom'
                             ? $domain->tlsCertificates()->where('kind', 'custom')->where('status', 'active')->where('expires_at', '>', now())->latest('activated_at')->value('id')
                             : ($data['mode'] === 'managed' ? $domain->tlsCertificates()->where('kind', 'managed')->where('status', 'active')->where('expires_at', '>', now())->latest('activated_at')->value('id') : $domain->active_tls_certificate_id);
@@ -487,18 +489,24 @@ class ViewDomain extends ViewRecord
                     ->options(['inherit' => 'Inherit the platform default', 'enabled' => 'On', 'disabled' => 'Off'])->native(false)->selectablePlaceholder(false)->required()->default('inherit'),
                 Select::make('page_language')->label(FilamentHelp::label('Language of error pages', 'For the pages the edge writes itself, such as 403 and 503, and for the browser check. The country comes from the visitor\'s address. Inherit follows the platform default.'))
                     ->options(['inherit' => 'Inherit the platform default', 'english' => 'English', 'country' => 'Language of the visitor\'s country'])->native(false)->selectablePlaceholder(false)->required()->default('inherit'),
+                Select::make('hsts')->label(FilamentHelp::label('HTTPS only (HSTS)', 'Browsers remember for this long to use only HTTPS for the domain. Go one step at a time. It needs the redirect above and a valid certificate for every proxied hostname.'))
+                    ->options(StrictTransport::STEPS)->native(false)->selectablePlaceholder(false)->required()->default('off')->live(),
+                Toggle::make('hsts_subdomains')->label('Include every subdomain')
+                    ->helperText('Also covers names that are not on this platform. One without HTTPS can no longer be opened.')->visible(fn (Get $get): bool => $get('hsts') !== 'off'),
             ])->fillForm(function (): array {
                 return [...(is_array($this->record->proxy_settings) ? $this->record->proxy_settings : ReconcileEdgeDomain::defaults()), 'diagnostics' => $this->record->proxy_settings['diagnostics'] ?? 'inherit',
-                    'page_language' => $this->record->proxy_settings['page_language'] ?? 'inherit'];
+                    'page_language' => $this->record->proxy_settings['page_language'] ?? 'inherit',
+                    'hsts' => StrictTransport::step($this->domain()->proxy_settings), 'hsts_subdomains' => $this->domain()->proxy_settings['hsts_subdomains'] ?? false];
             })->action(function (array $data): void {
                 $settings = [
                     'enabled' => (bool) $data['enabled'], 'redirect_https' => (bool) $data['redirect_https'],
                     'http_versions' => array_values($data['http_versions']), 'retry_count' => (int) $data['retry_count'], 'diagnostics' => $data['diagnostics'],
-                    'page_language' => $data['page_language'],
+                    'page_language' => $data['page_language'], 'hsts' => $data['hsts'], 'hsts_subdomains' => (bool) ($data['hsts_subdomains'] ?? false),
                     'maintenance' => $this->record->proxy_settings['maintenance'] ?? null,
                 ];
                 DB::transaction(function () use ($settings): void {
-                    $domain = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
+                    $domain = Domain::query()->lockForUpdate()->findOrFail($this->domain()->id);
+                    $settings = StrictTransport::apply($domain, $settings, 'mountedActions.0.data.');
                     $domain->update(['proxy_settings' => $settings, 'revision' => $domain->revision + 1]);
                     AuditLog::record(auth()->user(), 'proxy.defaults_updated', $domain, ['revision' => $domain->revision], request()->ip());
                 });

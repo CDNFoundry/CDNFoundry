@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Jobs\ReconcileEdgeDomain;
 use App\Models\AuditLog;
 use App\Models\DnsRecord;
 use App\Models\Domain;
@@ -78,8 +79,14 @@ final class ProxyRevisionRollback
                     ...RequestRuleData::row($rule), 'domain_id' => $locked->id, 'preset' => null, 'created_at' => $now, 'updated_at' => $now,
                 ], $plan['request_rules']));
             }
+            $proxySettings = $plan['proxy_settings'];
+            if (StrictTransport::step($proxySettings) === 'off') {
+                // Browsers that learned HSTS after the revision are told to forget it.
+                $proxySettings = StrictTransport::withOff($proxySettings ?? ReconcileEdgeDomain::defaults(), $locked->proxy_settings);
+                $proxySettings = isset($proxySettings['hsts']) ? $proxySettings : $plan['proxy_settings'];
+            }
             $locked->update([
-                'proxy_settings' => $plan['proxy_settings'], 'cache_settings' => $plan['cache_settings'],
+                'proxy_settings' => $proxySettings, 'cache_settings' => $plan['cache_settings'],
                 'security_settings' => $plan['security_settings'], 'waf_profile' => $plan['waf_profile'], 'waf_tuning' => $plan['waf_tuning'], 'safe_upload' => $plan['safe_upload'],
                 'tls_mode' => $tlsMode, 'active_tls_certificate_id' => $certificateId,
                 'cache_epoch' => $locked->cache_epoch + 1, 'cache_development_mode_until' => $plan['development_until'],
@@ -117,6 +124,7 @@ final class ProxyRevisionRollback
             'http_versions' => ['required', 'array', 'min:1', 'max:2'], 'http_versions.*' => ['in:1.1,2'],
             'retry_count' => ['required', 'integer', 'between:0,2'], 'maintenance' => ['nullable', 'array'], 'diagnostics' => ['sometimes', 'in:inherit,enabled,disabled'],
             'page_language' => ['sometimes', 'in:inherit,english,country'],
+            'hsts' => ['sometimes', 'in:off,five_minutes,one_week,one_year'], 'hsts_subdomains' => ['sometimes', 'boolean'],
             'maintenance.status' => ['required_with:maintenance', 'integer', 'in:503'],
             'maintenance.body' => ['required_with:maintenance', 'string', 'max:4096'],
         ])->validate() : null;

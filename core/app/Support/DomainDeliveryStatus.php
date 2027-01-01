@@ -223,6 +223,12 @@ final class DomainDeliveryStatus
         ];
     }
 
+    /** Whether the edges can answer over HTTPS for every proxied hostname of the domain, and there is at least one. */
+    public static function everyHostnameHasCertificate(Domain $domain): bool
+    {
+        return self::certificate($domain)['state'] === 'active';
+    }
+
     private static function certificate(Domain $domain): array
     {
         $mode = $domain->tls_mode;

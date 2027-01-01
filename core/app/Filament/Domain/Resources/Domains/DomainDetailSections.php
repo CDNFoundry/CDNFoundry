@@ -18,6 +18,7 @@ use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
 use App\Support\SecurityRuleData;
+use App\Support\StrictTransport;
 use App\Support\ThreatLists\ListedNetworks;
 use App\Support\VirtualPatches;
 
@@ -373,6 +374,7 @@ class DomainDetailSections
             ($settings['enabled'] ?? true) ? 'Enabled' : 'Disabled',
             $versions !== '' ? $versions : 'No HTTP versions selected',
             ($settings['redirect_https'] ?? false) ? 'HTTPS redirect on' : 'HTTPS redirect off',
+            ...(StrictTransport::step($settings) !== 'off' ? ['HSTS '.StrictTransport::STEPS[StrictTransport::step($settings)].(($settings['hsts_subdomains'] ?? false) ? ' with subdomains' : '')] : []),
             (int) ($settings['retry_count'] ?? 0).' origin retries',
             is_array($settings['maintenance'] ?? null) ? 'Maintenance on' : 'Maintenance off',
             ...(($settings['page_language'] ?? null) === 'country' ? ['Error pages in the language of the visitor\'s country'] : []),

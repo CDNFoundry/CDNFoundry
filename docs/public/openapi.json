@@ -22568,6 +22568,18 @@
                                             "country"
                                         ],
                                         "type": "string"
+                                    },
+                                    "hsts": {
+                                        "enum": [
+                                            "off",
+                                            "five_minutes",
+                                            "one_week",
+                                            "one_year"
+                                        ],
+                                        "type": "string"
+                                    },
+                                    "hsts_subdomains": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
