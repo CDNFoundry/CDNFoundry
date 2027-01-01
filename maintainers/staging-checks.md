@@ -39,6 +39,29 @@ Needs a release or a signed candidate on the staging hosts, which only the owner
 | PERF-32 | Add, remove and replace monitoring members on real hosts; memory of a regional Prometheus under load |
 | PERF-33 | Traffic moves to the next PoP with real routers; the same check in host network mode; a full disk and a saturated uplink |
 | PERF-36 | HTTP/3 with real browsers and packet loss |
+| 2.15.0 | The upgrade from 2.12.0 with traffic: no PoP answers while it restarts, and old and new edges serve side by side. Then the way back |
+| 2.15.0 | The load test of the 2.12.0 qualification again, after the control host has more memory |
+| FEAT-32 | `network apply --encrypt on` on running hosts: failover time of the database and the time of a panel page, before and after |
+| FEAT-33 | Replace the identity authority with every edge, hub and DNS host of the fleet |
+| FEAT-35 | No trial alert fires by itself during a normal week |
+| FEAT-36 | A real domain turns HSTS on and off again |
+| FEAT-39 | The TLS posture dashboard shows no rise of failures for real origins |
+| FEAT-40 | The [comparison below](#feat-40) |
+
+### FEAT-40: compare the key exchange on real networks {#feat-40}
+
+Two edges with the same hardware serve the same hostname. One offers the hybrid key exchange, the other does not.
+
+1. `cdnfoundry-fleet key-exchange set visitors classic --node EDGE-2`, then `cdnfoundry-fleet apply-config`. The other edge keeps `auto`.
+2. From each network (at least three countries, two mobile networks, and one network with deep packet inspection if one can be found), run
+   `python3 tests/e2e/key_exchange_field_check.py HOSTNAME auto=ADDRESS-1 classic=ADDRESS-2 --count 300`, over IPv4 and IPv6. It prints failures, the
+   median and the slowest times, and never a hostname or an address.
+3. Swap the two values and repeat, so that a difference between the two hosts does not look like a difference of the key exchange.
+4. Note the CPU of both edges at the same request rate, and the failures in the TLS posture dashboard after one day.
+5. Measurements from Internet Intelligence show whether a country reaches both edges at all. They do not perform a handshake.
+
+**Decision:** `auto` stays the default only if the failures with it are not measurably higher than with `classic`. Otherwise that direction
+becomes `classic`. Record the number of networks: a few networks prove nothing about all of them, and the user page must say so.
 
 ## On the benchmark host
 

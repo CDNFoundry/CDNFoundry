@@ -5,8 +5,8 @@ description: What the code does today, what should improve, in which order, and 
 
 # Security modernization and optional post-quantum plan
 
-**Status: planned for after 2.12.0. Nothing here is built.** The [roadmap](../roadmap.md) lists the items. This page holds
-their detail. It was written from a review of the code, the shipped configuration and handshakes measured on a real cell on
+**Status: built for 2.15.0, except FEAT-40 (needs staging), FEAT-41 (waits for PHP) and step two of FEAT-31 (needs numbers).** The
+[record](../records/completed-items-2-15.md) says what was built, measured and changed. Each "Today" below describes 2.12.0. This page was written from a review of the code, the shipped configuration and handshakes measured on a real cell on
 31 December 2026.
 
 **The short version.** The base is good, so most of this plan is small, compatible hardening. Post-quantum key exchange does
@@ -318,6 +318,7 @@ An independent review is still outstanding, see its [scope](external-security-re
 | Benefit | Protects against forged answers for domains whose owner wants it |
 | Risk | High. A wrong key or DS record takes a whole domain offline, answers grow, and live signing costs CPU. It would be optional, per zone, and need a new admission |
 | Done when | A written recommendation with measured answer sizes and queries per second, signed and unsigned |
+| Result | Possible when every node signs. See the [evaluation](../records/dnssec-evaluation.md); it continues as [FEAT-44](../roadmap.md#feat-44) |
 
 ### FEAT-43: post-quantum signature evaluation {#feat-43}
 
@@ -327,6 +328,11 @@ An independent review is still outstanding, see its [scope](external-security-re
 | Change | None now. Look once a year at whether public authorities issue ML-DSA certificates and whether browsers accept them. For artifacts, FEAT-33 and the existing key rotation already give the way to add a second signature |
 | Why wait | A signature cannot be broken backwards: a future attacker cannot forge yesterday's handshake. The signatures are also far larger |
 | Done when | The yearly note is added here |
+
+**Note of January 2027: nothing to do.** Chrome [has no plan](https://blog.google/security/cultivating-a-robust-and-efficient-quantum-safe-https/?hl=en_GB)
+to accept traditional public certificates with post-quantum signatures. It works on a new, smaller form, Merkle Tree Certificates, with first
+public ones announced for the first quarter of 2027 and a root program for the third. During that trial every connection still has a normal
+certificate behind it. Look next in January 2028, or earlier if a certificate authority this platform uses offers them through ACME.
 
 ## Not planned
 
