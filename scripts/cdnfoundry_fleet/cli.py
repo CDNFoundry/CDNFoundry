@@ -501,6 +501,11 @@ def parser() -> argparse.ArgumentParser:
     ct = sub.add_parser("cache-tier", parents=[command_common], help="the regional cache tier (origin shield), off by default: make an edge host part of the tier of its region (`add`), take it out (`remove`), or show the tier of each region (`status`). `apply-config` deploys the change")
     ct.add_argument("cache_tier_action", choices=["add", "remove", "status"])
     ct.add_argument("node", nargs="?", help="Edge host for `add` and `remove`")
+    kx = sub.add_parser("key-exchange", parents=[command_common], help="the post-quantum key exchange, offered beside the classic ones by default: stop or start offering it in one direction (`set`), for the fleet or one host, or show the choices (`status`). `apply-config` deploys the change")
+    kx.add_argument("key_exchange_action", choices=["status", "set"])
+    kx.add_argument("direction", nargs="?", help="Which connections: `visitors` to the edges, edges to the `origins`, `internal` ones between edges, hubs and the control plane, or the `panels`, API, Grafana and log delivery")
+    kx.add_argument("value", nargs="?", help="`auto` offers both, `classic` only the classic ones, `inherit` removes the choice of one host")
+    kx.add_argument("--node", help="Change one host instead of the fleet")
     ia = sub.add_parser("identity-authority", parents=[command_common], help="replace the authority behind edge identities without enrolling a host again: trust a next one (`start`), issue from it (`issue`), remove the old one (`finish`), undo the last step (`back`), or show who has followed (`status`). `apply-config` deploys each step")
     ia.add_argument("identity_authority_action", choices=["status", "start", "issue", "back", "finish"])
     ia.add_argument("--leave-behind", action="store_true", help="Take the step although some hosts have not followed; those have to be enrolled again")
@@ -1023,6 +1028,23 @@ def _peer_cache(args: argparse.Namespace, store: FleetState) -> int:
     return EXIT_OK
 
 
+def _key_exchange(args: argparse.Namespace, store: FleetState) -> int:
+    from . import key_exchange
+
+    state = store.load()
+    if args.key_exchange_action == "status":
+        print(json.dumps(key_exchange.status(state), indent=2))
+        return EXIT_OK
+    if not args.direction or not args.value:
+        raise ValidationError("set needs a direction and a value, for example `key-exchange set visitors classic`")
+    candidate = key_exchange.change(state, args.direction, args.value, args.node)
+    store.validate(candidate, require_secrets=False)
+    store._write(candidate)
+    print(json.dumps(key_exchange.status(candidate), indent=2))
+    print("Run `apply-config` to deploy the change.", file=sys.stderr)
+    return EXIT_OK
+
+
 def _cache_tier(args: argparse.Namespace, store: FleetState) -> int:
     from . import cache_tier
 
@@ -1077,6 +1099,8 @@ def execute(args: argparse.Namespace) -> int:
             return _setup(args, store, output_dir, config)
         if args.command == "peer-cache":
             return _peer_cache(args, store)
+        if args.command == "key-exchange":
+            return _key_exchange(args, store)
         if args.command == "cache-tier":
             return _cache_tier(args, store)
         if args.command == "init":

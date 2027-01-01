@@ -257,7 +257,8 @@ CHOICE_WORDS = {
     "fpm": "PHP-FPM", "octane": "Octane", "4": "IPv4", "6": "IPv6", "prometheus": "Regional Prometheus pair", "central": "Second central Prometheus",
     "alertmanager": "Alertmanager", "loki": "Loki", "grafana": "Grafana", "verify-full": "Certificate and host name", "verify-ca": "Certificate only",
     "enabled": "Enabled", "disabled": "Disabled", "draining": "Draining", "distributed": "Distributed", "external": "External S3 service", "auto": "Automatic",
-    "full": "Full backup", "incr": "Only what changed", "host": "Bucket in the host name", "path": "Bucket in the path",
+    "full": "Full backup", "incr": "Only what changed", "classic": "Classic only", "inherit": "Same as the fleet", "visitors": "Visitors to the edges", "origins": "Edges to the origins",
+    "internal": "Between edges, hubs and the control plane", "panels": "Panels, API, Grafana and log delivery", "host": "Bucket in the host name", "path": "Bucket in the path",
 }
 
 
@@ -546,6 +547,7 @@ NETWORK_GROUPS: dict[str, tuple[str, ...]] = {
     "Packet filter": ("packet-filter-status", "packet-filter-enable", "packet-filter-disable"),
     "One cache per PoP": ("peer-cache-status", "peer-cache-address", "peer-cache-enable", "peer-cache-disable"),
     "Regional cache tier": ("cache-tier-status", "cache-tier-add", "cache-tier-remove"),
+    "Post-quantum key exchange": ("key-exchange-status", "key-exchange-set"),
 }
 
 
@@ -771,6 +773,10 @@ NETWORKS = (
     command("cache-tier-status", "/network", "Show the regional cache tier", "Which hosts fetch from the origin for the PoPs of each region.", "cache-tier status", button="Show"),
     command("cache-tier-add", "/network", "Add a host to the regional cache tier", "PoPs of its region ask this host before the origin. Deploy the changes afterwards.", "cache-tier add", node_field("Edge host", "edge,dns-edge", "node"), button="Add"),
     command("cache-tier-remove", "/network", "Remove a host from the regional cache tier", "PoPs ask the other tier hosts of the region, or the origin. Deploy the changes afterwards.", "cache-tier remove", node_field("Edge host", "edge,dns-edge", "node"), button="Remove"),
+    command("key-exchange-status", "/network", "Show the key exchange choices", "Which connections offer the post-quantum key exchange beside the classic ones.", "key-exchange status", button="Show"),
+    command("key-exchange-set", "/network", "Change the key exchange of a direction", "Automatic offers both, and a peer that only knows the classic one still connects. Deploy the changes afterwards.", "key-exchange set",
+            Field("direction", "Connections", "select", ("visitors", "origins", "internal", "panels"), True, hint="One direction at a time."), Field("value", "Key exchange", "select", ("auto", "classic", "inherit"), True, hint="Automatic is the default and suits almost everybody."),
+            replace(node_field("Only this host", required=False), hint="Empty changes the whole fleet. “Same as the fleet” needs a host."), button="Change"),
     command("peer-cache-address", "/network", "Enter a host's private address for PoP caches", "Only when the private network does not choose it. Empty fields remove both.", "peer-cache address",
             node_field("Edge host", "edge,dns-edge", "target"), Field("--ipv4", "Private IPv4", placeholder="10.20.0.21"), Field("--ipv6", "Private IPv6", placeholder="2001:db8:20::21"), button="Save"),
 )

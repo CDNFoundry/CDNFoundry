@@ -481,6 +481,14 @@ Show the hardware and system of every host, as last read; --refresh reads them o
 | `--refresh` | Read the hosts over SSH now and record the result |
 | `--json` | Print the result as JSON |
 
+## key-exchange
+
+The post-quantum key exchange, offered beside the classic ones by default: stop or start offering it in one direction (`set`), for the fleet or one host, or show the choices (`status`). `apply-config` deploys the change.
+
+| Option | Meaning |
+| --- | --- |
+| `--node` `NODE` | Change one host instead of the fleet |
+
 ## list-nodes
 
 List the hosts in the plan.

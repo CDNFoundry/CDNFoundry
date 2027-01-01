@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import cache_tier, databases, ha, host_network, identity_authority, management as mg, packet_filter, peer_cache
+from . import cache_tier, databases, ha, host_network, identity_authority, key_exchange, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -195,6 +195,7 @@ class Renderer:
         clickhouse_render.apply_compose(state, node, base, filtered, monitoring_host=telemetry_host)
         peer_cells = peer_cache.apply_compose(state, node, filtered)
         tier_cells = cache_tier.apply_compose(state, node, filtered)
+        key_exchange.apply_compose(state, node, filtered)
         prune_top_level(filtered)
         member = bool(monitoring_cluster.duties(state, node["name"]))
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
@@ -224,6 +225,7 @@ class Renderer:
             clickhouse_render.prometheus_config(state, tmp, telemetry_host, node["name"])
             peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
             cache_tier.write_files(state, node, tmp, tier_cells, self.pki)
+            key_exchange.write_files(state, node, filtered["services"], tmp)
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)

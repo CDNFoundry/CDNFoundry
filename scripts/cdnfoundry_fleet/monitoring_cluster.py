@@ -648,7 +648,7 @@ def loki_peers(state: dict[str, Any], base: dict[str, Any], node: str) -> dict[s
     return {"sinks": sinks} if sinks else None
 
 
-def loki_gateway_config() -> str:
+def loki_gateway_config(key_exchange: str = "") -> str:
     return f"""# Rendered by cdnfoundry-fleet. Do not edit.
 {{
     admin off
@@ -657,7 +657,7 @@ def loki_gateway_config() -> str:
 
 :{LOKI_GATEWAY_PORT} {{
     tls /etc/caddy/node.crt /etc/caddy/node.key
-    @push {{
+{key_exchange}    @push {{
         path /loki/api/v1/push
         header Authorization "Bearer {{$LOG_AUTH_TOKEN}}"
     }}
