@@ -121,6 +121,24 @@ class CertificateSettingsTest extends TestCase
         (new EnsureManagedCertificates($domain->id))->handle();
         $this->assertLessThanOrEqual(1, abs(TlsOrder::query()->firstOrFail()->available_at->diffInSeconds(now())));
 
+        // With the default spread a single new domain still orders at once; only behind waiting orders is it spread.
+        TlsOrder::query()->delete();
+        app(PlatformSettings::class)->update('certificates', ['acme_initial_jitter_seconds' => 3600]);
+        (new EnsureManagedCertificates($domain->id))->handle();
+        $this->assertLessThanOrEqual(1, abs(TlsOrder::query()->firstOrFail()->available_at->diffInSeconds(now())));
+        TlsOrder::query()->delete();
+        $busy = Domain::query()->create(['name' => 'busy.test', 'display_name' => 'Busy', 'revision' => 1, 'lifecycle_state' => DomainLifecycleState::Active, 'nameservers_verified_at' => now()]);
+        foreach (range(1, 5) as $number) {
+            TlsOrder::query()->create(['domain_id' => $busy->id, 'status' => 'pending', 'names' => ["h{$number}.busy.test"], 'names_hash' => hash('sha256', (string) $number), 'available_at' => now()]);
+        }
+        $delays = [];
+        foreach (range(1, 5) as $attempt) {
+            TlsOrder::query()->where('domain_id', $domain->id)->delete();
+            (new EnsureManagedCertificates($domain->id))->handle();
+            $delays[] = (int) abs(TlsOrder::query()->where('domain_id', $domain->id)->firstOrFail()->available_at->diffInSeconds(now()));
+        }
+        $this->assertGreaterThan(5, max($delays), 'an order behind others is spread over the hour');
+
         // A certificate 20 days from expiry is inside the 30-day default window, outside a 14-day one.
         TlsOrder::query()->delete();
         $domain->tlsCertificates()->create([

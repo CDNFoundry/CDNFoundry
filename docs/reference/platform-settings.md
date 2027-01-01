@@ -240,8 +240,10 @@ month.
 - `acme_challenge_lifetime_minutes` and `acme_dns_ttl`: how long a published DNS
   challenge record stays, and the TTL of its TXT record. An order that outlives
   the challenge lifetime by 30 minutes, or 60 minutes at the least, fails.
-- `acme_initial_jitter_seconds`: a first order starts after a random delay up to
-  this long.
+- `acme_initial_jitter_seconds`: an order starts at once while fewer than 5
+  orders wait to start. With more, each new one starts after a random delay up to
+  this long. For example, one new hostname orders immediately, and 200 hostnames
+  added together are spread over 5 minutes.
 - `acme_authorities`: the authorities that may issue managed certificates, tried
   in the order `primary`, `zerossl`, `google`. `primary` is the directory in
   `ACME_DIRECTORY_URL` (Let's Encrypt by default). `zerossl` and `google` (Google
