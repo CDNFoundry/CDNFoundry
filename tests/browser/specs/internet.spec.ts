@@ -55,6 +55,8 @@ test('a target is added, refused and removed', async ({ page }) => {
     await settle(page);
     await page.getByTestId('internet-target-create').click();
     const modal = page.locator('.fi-modal-window:visible');
+    // A click while the sheet still slides in scrolls its content to reach the button.
+    await animationsFinished(page);
     await modal.getByLabel(/What to watch/).fill('10.0.0.1');
     await modal.getByRole('button', { name: 'Watch target' }).click();
     await expect(modal).toContainText('It is not measured or looked up');
