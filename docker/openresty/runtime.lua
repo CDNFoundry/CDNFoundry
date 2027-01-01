@@ -3132,6 +3132,24 @@ end
 
 function M.set_response_header(name, value) ngx.header[name] = value end
 
+-- Names other proxies use for the visitor's address. The origin gets the verified address in X-Forwarded-For and Forwarded; one of
+-- these could only come from the client, and an origin that reads it would believe any address the client writes.
+M.CLIENT_ADDRESS_HEADERS = {
+    "X-Real-IP", "X-Client-IP", "Client-IP", "X-Cluster-Client-IP", "X-Original-Forwarded-For", "X-Originating-IP",
+    "True-Client-IP", "CF-Connecting-IP", "CF-Connecting-IPv6", "Fastly-Client-IP",
+}
+-- The public headers the edge writes on a response, without their prefix: on a request they are forged.
+M.PUBLIC_HEADER_NAMES = {"ray", "pop", "cache-status", "mitigated", "diag-origin-status"}
+
+-- Runs after every rule has read the headers the client sent and before the domain's own header rules, so a rule can still match
+-- on these headers, and a value the domain sets itself reaches its origin.
+function M.clear_forged_headers(config)
+    for _, name in ipairs(M.CLIENT_ADDRESS_HEADERS) do ngx.req.clear_header(name) end
+    local public = config.settings and config.settings.public_headers
+    local prefix = type(public) == "table" and type(public.prefix) == "string" and public.prefix or "cdnf-"
+    for _, name in ipairs(M.PUBLIC_HEADER_NAMES) do ngx.req.clear_header(prefix .. name) end
+end
+
 local function request_header_rules(rules, request)
     local list = type(rules) == "table" and rules.headers
     if type(list) ~= "table" then return end
@@ -4083,6 +4101,7 @@ function M.access()
     end
     request_header_rules(request_rules, request)
     local cache = config.cache or {}
+    M.clear_forged_headers(config)
     prepare_compression(config, emergency)
     local cache_rule = matching_cache_rule(request_rules, request)
     if cache_rule then note_request_rule("cache", cache_rule.id) end
