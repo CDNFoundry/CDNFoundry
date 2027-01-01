@@ -21,7 +21,8 @@ check still accepts them. Keep the `security-status` branch too: Fleet 2.8.4 and
 ## The daily run {#daily-run}
 
 `.github/workflows/security-patches.yml` runs every day at 03:23 UTC, after every successful CI run of a release tag,
-and on demand. It always runs the code of the default branch, with a read-only token and no secrets.
+and on demand. It runs the code of the default branch, with a read-only token and no secrets. Only a
+manual dry run uses the branch it is started from, so a change to the checker can be tried before it is merged.
 
 1. **Find the latest release.** It applies the rules at the top of this page to the highest stable tag. If that tag
    fails a check, the run reports `blocked` with the reason and patches nothing.
