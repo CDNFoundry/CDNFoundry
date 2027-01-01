@@ -5,6 +5,7 @@ Run without arguments to write the page, or with --check to fail when it is out 
 """
 import json
 import pathlib
+import re
 import sys
 
 import yaml
@@ -39,6 +40,12 @@ that exist.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 """
+
+
+def written(summary: object) -> str:
+    """One table cell. A label of the alert becomes its name in italics: the page generator would run the braces as code."""
+    text = re.sub(r"\{\{\s*\$labels\.(\w+)\s*\}\}", r"*\1*", " ".join(str(summary).split()))
+    return text.replace("|", "\\|")
 
 
 def runbook_link(url: str) -> str:
@@ -81,7 +88,7 @@ def render() -> str:
             dashboard = rule["labels"].get("dashboard", "")
             lines.append(
                 f"| `{rule['alert']}` | {rule['labels']['severity']}{', trial' if rule['labels'].get('stage') == 'trial' else ''} | {rule.get('for') or 'Immediately'} "
-                f"| {' '.join(str(annotations.get('summary', '')).split()).replace('|', chr(92) + '|')} "
+                f"| {written(annotations.get('summary', ''))} "
                 f"| {runbook_link(annotations.get('runbook_url', ''))} | {titles.get(dashboard, dashboard)} |"
             )
         lines.append("")

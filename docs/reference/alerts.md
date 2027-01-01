@@ -65,7 +65,7 @@ There are 118 alerts.
 | `SLOBurnEdge5xxSlow` | warning | 15m | Edge 5xx ratio is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-5xx-burn) | SLOs |
 | `SLOBurnEdgeAvailabilitySlow` | warning | 15m | Edge availability is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-availability-burn) | SLOs |
 | `SLOBurnEdgeLatencySlow` | warning | 15m | Edge latency (95 percent under 500 ms) is burning its error budget 6 times too fast over 6h and 30m | [Runbook](../operations/runbooks.md#edge-latency-burn) | SLOs |
-| `TlsVersionShareChanged` | warning, trial | 30m | The share of TLS 1.3 at {{ $labels.pop }} moved by over 20 points since yesterday | [Runbook](../operations/runbooks.md#tls-version-share) | TLS posture |
+| `TlsVersionShareChanged` | warning, trial | 30m | The share of TLS 1.3 at *pop* moved by over 20 points since yesterday | [Runbook](../operations/runbooks.md#tls-version-share) | TLS posture |
 | `UploadScannerSignaturesStale` | warning | 30m | An upload scanner has used the same virus signatures for over three days, so its updates are failing | [Runbook](../operations/runbooks.md#upload-signatures-stale) | Security overview |
 | `WafScoringFailing` | warning | 5m | The managed WAF could not score requests, so inline inspection with unadjusted rules decided them | [Runbook](../operations/runbooks.md#waf-scoring-failing) | WAF |
 
@@ -104,7 +104,7 @@ There are 118 alerts.
 | `EdgeGatewayCandidateRejected` | warning | 1m | An edge gateway rejected a routing-map candidate and retained its last valid map | [Runbook](../operations/runbooks.md#gateway-candidate-rejected) | PoP detail |
 | `EdgeMissingControlAddresses` | warning | 15m | At least one PoP has not reported the current control address list | [Runbook](../operations/runbooks.md#control-node-lost) | PoP fleet |
 | `FleetRolloutPaused` | warning | 1m | A fleet rollout paused on a safety threshold | [Runbook](../operations/runbooks.md#paused-fleet-rollout) | Fleet and rollouts |
-| `InternalCertificateExpiring` | warning, trial | 10m | The {{ $labels.certificate }} certificate of the control plane ends within 30 days | [Runbook](../operations/runbooks.md#internal-certificate-expiring) | TLS posture |
+| `InternalCertificateExpiring` | warning, trial | 10m | The *certificate* certificate of the control plane ends within 30 days | [Runbook](../operations/runbooks.md#internal-certificate-expiring) | TLS posture |
 | `LokiCompactorRetentionStalled` | warning | 10m | Loki compactor retention has not completed successfully for one hour | [Runbook](../operations/runbooks.md#loki-or-operational-log-collector-outage) | Data stores |
 | `LokiCopyDeliveryFailing` | warning | 2m | A log collector cannot deliver to a Loki copy | [Runbook](../operations/runbooks.md#loki-or-operational-log-collector-outage) | Telemetry pipeline |
 | `LokiHostFilesystemPressure` | warning | 10m | A host filesystem, including the bounded Loki volume host, is over 80 percent full | [Runbook](../operations/runbooks.md#host-filesystem-pressure) | Hosts and containers |
@@ -150,7 +150,7 @@ There are 118 alerts.
 | `CacheAbuseDetectedSpike` | warning | 5m | Requests that look like cache abuse are running at over three times their recent rate | [Runbook](../operations/runbooks.md#cache-abuse) | L7 attack and flood |
 | `DnsNxdomainFlood` | warning | 5m | Over half of authoritative DNS answers are NXDOMAIN, which looks like a random-subdomain flood | [Runbook](../operations/runbooks.md#dns-flood) | DNS abuse |
 | `DnsResponseLimitSpike` | warning | 5m | DNSdist is truncating more than 20 answers per second to limit one or more clients | [Runbook](../operations/runbooks.md#dns-flood) | DNS abuse |
-| `EdgeIdentityNewAddress` | warning, trial | 1m | The identity of {{ $labels.pop }} was used from an address this host never had | [Runbook](../operations/runbooks.md#edge-identity-new-address) | Access and audit |
+| `EdgeIdentityNewAddress` | warning, trial | 1m | The identity of *pop* was used from an address this host never had | [Runbook](../operations/runbooks.md#edge-identity-new-address) | Access and audit |
 | `EdgeIdentityRefused` | warning, trial | 5m | Requests keep arriving with an edge identity that is revoked, replaced, or expired | [Runbook](../operations/runbooks.md#edge-identity-refused) | Access and audit |
 | `FailedLoginBurst` | warning | 1m | More than 20 failed sign-ins in five minutes | [Runbook](../operations/runbooks.md#failed-login-burst) | Access and audit |
 | `TelemetryEventsRejected` | warning | 5m | Vector rejected over 100 telemetry events in ten minutes, which can mean forged or malformed events | [Runbook](../operations/runbooks.md#telemetry-integrity) | Telemetry integrity |
