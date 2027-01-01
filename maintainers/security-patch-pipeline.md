@@ -11,7 +11,7 @@ Every branch the automation owns starts with `autopatch/`, so it never looks lik
 
 | Branch | Holds | Lifetime |
 | --- | --- | --- |
-| `autopatch/X.Y` | The patches of series X.Y. Patch tags `vX.Y.Z` are signed on it | Created from a release tag, never deleted |
+| `autopatch/X.Y` | The patches of series X.Y. Patch tags `vX.Y.Z` are signed on it | Created from a release tag. Deleted by the owner once a newer normal release replaced the series; its released patches stay as tags |
 | `autopatch/forward/vX.Y.Z-YYYYMMDD` | The pull request that forwards patch `vX.Y.Z` to `dev`. The date is the UTC day the patch was tagged | Deleted after the merge |
 | `autopatch/status` | The status feed, one `status.json` | Permanent |
 
