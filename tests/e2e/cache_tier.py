@@ -134,9 +134,13 @@ def ask_tier(address, tls, host, path, headers):
 class Recorder:
     """Stands in for a tier host and keeps the first request a cell sends it, then closes without an answer."""
 
-    def __init__(self, work):
-        self.request = None
+    def __init__(self, work, maximum=None, ciphers=None):
+        self.request = self.negotiated = None
         self.server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        if maximum:
+            self.server.maximum_version = maximum
+        if ciphers:
+            self.server.set_ciphers(ciphers)
         self.server.load_cert_chain(work / "eu-tier/tier/node.crt", work / "eu-tier/tier/node.key")
         self.socket = socket.create_server((f"{V4}.1", 0))
         self.port = self.socket.getsockname()[1]
@@ -147,6 +151,7 @@ class Recorder:
             try:
                 raw, _ = self.socket.accept()
                 with self.server.wrap_socket(raw, server_side=True) as tls:
+                    self.negotiated = self.negotiated or (tls.version(), tls.cipher()[0])
                     data = b""
                     while b"\r\n\r\n" not in data and (chunk := tls.recv(65536)):
                         data += chunk
@@ -250,17 +255,23 @@ def behaviour(cluster):
         raise AssertionError("a host outside the tier listens")
     except OSError:
         pass
-    recorder = Recorder(cluster.work)
 
     def to_recorder(document):
         document["regions"] = {"eu": [{"name": "eu-tier", "addresses": [f"{V4}.1"], "port": recorder.port}]}
         return document
 
-    cluster.write_tier("par-1", mutate=to_recorder)
-    time.sleep(6)
-    assert get(ip4("par-1"), "/recorded/1")[0] == 200, "a tier that closes the connection leaves the PoP to the origin"
-    head = recorder.request
-    recorder.socket.close()
+    # A tier host behind a network that only lets TLS 1.2 through, one that offers only a suite without forward secrecy, and a current one.
+    for index, (maximum, ciphers, expected) in enumerate(((ssl.TLSVersion.TLSv1_2, None, "TLSv1.2"), (ssl.TLSVersion.TLSv1_2, "AES128-SHA@SECLEVEL=0", None), (None, None, "TLSv1.3"))):
+        recorder = Recorder(cluster.work, maximum, ciphers)
+        cluster.write_tier("par-1", mutate=to_recorder)
+        time.sleep(6)
+        path = "/recorded/1" if expected == "TLSv1.3" else f"/recorded/old-{index}"
+        assert get(ip4("par-1"), path)[0] == 200, "a tier that closes the connection leaves the PoP to the origin"
+        head, negotiated = recorder.request, recorder.negotiated
+        recorder.socket.close()
+        assert (negotiated or (None,))[0] == expected and bool(head) == bool(expected), (expected, negotiated, head)
+        assert expected is None or "GCM" in negotiated[1] or "CHACHA20" in negotiated[1], negotiated
+    passed("the hop uses TLS 1.3, takes TLS 1.2 with forward secrecy when that is all there is, and refuses an older suite")
     headers = {k: v for k, v in (line.split(": ", 1) for line in head.split("\r\n")[1:] if ": " in line) if k.lower() not in ("host", "connection")}
     lowered = {k.lower(): v for k, v in headers.items()}
     assert lowered["x-cdnf-peer-key"].startswith("http|peer.example.test|/recorded/1|e2|"), lowered

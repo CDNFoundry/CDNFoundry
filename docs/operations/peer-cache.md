@@ -91,7 +91,7 @@ The last case means an origin that is down is tried twice for a key another host
 
 ## Security between the hosts
 
-- The hop is HTTPS with TLS 1.3 and a certificate on **both** sides. Each PoP has its own certificate authority, made by Fleet. A certificate of another PoP is refused.
+- The hop is HTTPS with a certificate on **both** sides. It uses TLS 1.3. When a network device between the hosts does not let TLS 1.3 through, it uses TLS 1.2 with forward secrecy and authenticated encryption; older suites are refused. Each PoP has its own certificate authority, made by Fleet. A certificate of another PoP is refused.
 - When a host leaves a PoP, the next render replaces that PoP's authority. Redeploy every host of the PoP after you remove one.
 - The listener is published on the host's private address only, and `firewall.sh` admits the other hosts of the PoP and drops everyone else.
 - The listener answers only `GET` and `HEAD` for a domain the cell holds. It never proxies to a name the request chooses.

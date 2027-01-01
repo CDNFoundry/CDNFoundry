@@ -227,7 +227,8 @@ func loadIdentityCA(path string) (*x509.CertPool, error) {
 func hubClientFor(hub hubEndpoint, identity tls.Certificate, roots *x509.CertPool) *http.Client {
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{
-			MinVersion:         tls.VersionTLS13,
+			MinVersion:         tls.VersionTLS12,
+			CipherSuites:       internalCipherSuites,
 			Certificates:       []tls.Certificate{identity},
 			InsecureSkipVerify: true, // replaced by VerifyPeerCertificate below
 			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {

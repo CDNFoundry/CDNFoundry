@@ -404,6 +404,32 @@ def behaviour(cluster: Cluster):
         refused.append((label, answer))
         assert not answer.startswith(b"HTTP/1.1 200") and not answer, (label, answer)
     assert not any(e["host"] == "unknown.example.test" for e in origin_log())
+
+    def handshake(protocol, certificate=True, ciphers=None):
+        """The version and the answer of the peer listener, or None when it refuses."""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = context.maximum_version = protocol
+        context.check_hostname = False
+        context.load_verify_locations(good / "ca.crt")
+        if ciphers:
+            context.set_ciphers(ciphers)
+        if certificate:
+            context.load_cert_chain(good / "node.crt", good / "node.key")
+        try:
+            with socket.create_connection((v4("edge-b"), 8445), timeout=5) as raw, context.wrap_socket(raw, server_hostname="peer.cdnfoundry.internal") as tls:
+                tls.sendall(b"GET /peer-health HTTP/1.1\r\nHost: peer\r\nConnection: close\r\n\r\n")
+                answer = tls.recv(200)
+                return (tls.version(), answer.split(b"\r\n")[0]) if answer else None
+        except (ssl.SSLError, ConnectionError, TimeoutError):
+            return None
+
+    for protocol, label in ((ssl.TLSVersion.TLSv1_3, "TLSv1.3"), (ssl.TLSVersion.TLSv1_2, "TLSv1.2")):
+        found = handshake(protocol)
+        assert found and found[0] == label and b" 20" in found[1], (label, found)
+        assert handshake(protocol, certificate=False) is None, label
+    for weak in ("AES128-GCM-SHA256", "ECDHE-ECDSA-AES128-SHA", "ECDHE-RSA-AES128-SHA"):
+        assert handshake(ssl.TLSVersion.TLSv1_2, ciphers=f"{weak}@SECLEVEL=0") is None, weak
+    passed("the peer listener takes TLS 1.3 and 1.2 with this PoP's certificate, and no suite without forward secrecy or authenticated encryption")
     passed("a visitor's internal headers are ignored; the peer listener closes on no certificate, another PoP's, and an unknown domain")
 
     # Never a loop: the two hosts disagree about the owner.
