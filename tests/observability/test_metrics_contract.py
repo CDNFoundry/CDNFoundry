@@ -220,6 +220,8 @@ class CardinalityContractTest(unittest.TestCase):
 
     ALLOWED = {
         "pop": 200, "region": 50, "edge": 400, "status_class": 6, "cache_status": 8, "class": 6, "reason": 8, "rcode": 7, "outcome": 2,
+        # TLS with origins: two versions, none or other; the groups Vector names, none or other; ok or failed.
+        "version": 4, "group": 9, "result": 2,
     }
     # Metrics that carry a PoP's hosts: label sets multiply, so each metric's worst case is checked against one budget.
     BUDGET_PER_METRIC = 200_000

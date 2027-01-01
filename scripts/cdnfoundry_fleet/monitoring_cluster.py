@@ -89,6 +89,7 @@ FEDERATED: dict[str, tuple[tuple[str, ...], str]] = {
     "cdnf_edge_origin_failures_total": (_EDGE, ""),
     "cdnf_edge_security_events_total": (("edge", "class"), ""),
     "cdnf_edge_tls_failures_total": (("edge", "reason"), ""),
+    "cdnf_edge_origin_tls_handshakes_total": (("edge", "version", "group", "result"), ""),
     "cdnf_dns_queries_total": (("rcode", "outcome"), ""),
     "vector_component_sent_events_total": (("component_id",), ""),
     "vector_component_discarded_events_total": (("component_id", "intentional"), ""),
