@@ -198,9 +198,13 @@ development database. Allow 4 GiB of tmpfs storage and 2 GiB of database memory.
 - Clients that must be refused: TLS 1.1, and a name that is not routed.
 - Origins: current TLS, TLS 1.2 only, TLS 1.3 only, TLS 1.2 without forward secrecy, no hybrid support, P-384 only, and a device that drops or resets a hello larger than one packet.
 
-The expected result of each case is written in the script. For example, `client tls12-rsa ipv6` must negotiate TLS 1.2 with P-256 and answer 200. An origin behind a device that refuses the larger hello answers 502 or 504 today, and the script expects that, so a later fix has to change the list. `--record FILE` writes the results as JSON, to compare two images. It does not test real client networks.
+The expected result of each case is written in the script. For example, `client tls12-rsa ipv6` must negotiate TLS 1.2 with P-256 and answer 200. An origin behind a device that refuses the larger hello must answer 200 with X25519, because the cell tries again with the classic key exchange. `--record FILE` writes the results as JSON, to compare two images. It does not test real client networks.
 
 `python3 tests/e2e/tls_visibility.py` checks that the negotiated version and key exchange group are counted for every visitor request, and every handshake with an origin once.
+
+Both scripts take `--classic visitors` and `--classic origins` to run with that direction of the [key exchange](../operations/key-exchange.md) set to classic. `edge_http3.py` and `peer_cache.py` do the same with `CDNF_HTTP3_CLASSIC=1` and `CDNF_PEER_CLASSIC=1`.
+
+`python3 tests/e2e/edge_control_key_exchange.py` starts the edge API with the command Fleet uses for each choice, and checks the group each client gets and that edge certificates still work.
 
 ### Cell inventory
 

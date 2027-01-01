@@ -31,6 +31,8 @@ import runtime_store_support as support  # noqa: E402
 from runtime_store import block_rule, certificate_record, host_config  # noqa: E402
 from cdnfoundry_fleet.firewall import render_firewall_script  # noqa: E402
 
+# CDNF_HTTP3_CLASSIC=1 runs the cells with every key exchange setting on `classic`.
+CLASSIC = [item for name in ("VISITORS", "ORIGINS", "INTERNAL") for item in ("-e", f"EDGE_TLS_{name}=classic")] if os.environ.get("CDNF_HTTP3_CLASSIC") == "1" else []
 CLIENT_IMAGE = os.environ.get("CDNF_HTTP3_CLIENT_IMAGE", "cdnfoundry/e2e-http3-client:test")
 PREFIX = os.environ.get("CDNF_E2E_PREFIX", "cdnf-e2e-http3")
 NETWORK, HOST, ORIGIN, CELL, VISITOR = (f"{PREFIX}-{part}" for part in ("net", "host", "origin", "cell", "visitor"))
@@ -188,7 +190,7 @@ class Edge:
             "-e", "EDGE_CELL_NAME=cell-01", "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/cell-01.json",
             "-e", f"EDGE_STATUS_TOKEN={TOKEN}", "-e", "EDGE_CELL_SOCKET_DIR=/run/cdnfoundry-cells", "-e", "EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS=127.0.0.1/32",
             "-e", "EDGE_LOOPBACK_HTTP_PORT=18081", "-e", "EDGE_LOOPBACK_HTTPS_PORT=18444", "-e", "EDGE_LOOPBACK_STATUS_PORT=19081",
-            "-e", f"EDGE_USAGE_BUCKET_SECONDS={USAGE_SECONDS}", *(["-e", "EDGE_HTTP3=true"] if http3 else []), *extra,
+            "-e", f"EDGE_USAGE_BUCKET_SECONDS={USAGE_SECONDS}", *(["-e", "EDGE_HTTP3=true"] if http3 else []), *CLASSIC, *extra,
             "--entrypoint", "/usr/local/bin/cdnfoundry-edge-host-network", support.RUNTIME_IMAGE,
             "/usr/local/openresty/bin/openresty", "-g", "daemon off;")
         wait_for("the cell to hold its addresses", lambda: shell("curl -fsS http://127.0.0.1:19081/listeners", check=False).strip() == digest(ADDRESSES))

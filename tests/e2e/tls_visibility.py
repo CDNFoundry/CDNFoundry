@@ -10,7 +10,10 @@ Checked: every visitor request is stored under its own version and group, for a 
 requests are counted in the cell; an origin handshake is counted once however many requests reuse the connection; failed ones are
 counted as failed; the Grafana account can read the table; and a stopped Vector does not stop serving.
 
-    python3 tests/e2e/tls_visibility.py [--edge-image IMAGE]
+With --classic the cell runs with that direction set to `classic`. The same visitors and origins then have to be counted with
+X25519 where they were counted with the hybrid group, so the setting and what telemetry shows agree.
+
+    python3 tests/e2e/tls_visibility.py [--edge-image IMAGE] [--classic visitors] [--classic origins]
 """
 from __future__ import annotations
 
@@ -30,7 +33,8 @@ from telemetry_count_parity import CLICKHOUSE, CURL, PASSWORDS, ROOT, VECTOR, ru
 TOKEN = "tls-visibility-token"
 NGINX = "nginx:1.30.3-alpine"
 VISITORS = {
-    ("TLSv1.3", "X25519MLKEM768"): ["--curves", "X25519MLKEM768"],
+    # A browser that knows the hybrid group offers X25519 beside it.
+    ("TLSv1.3", "X25519MLKEM768"): ["--curves", "X25519MLKEM768:X25519"],
     ("TLSv1.3", "X25519"): ["--curves", "X25519"],
     ("TLSv1.3", "P-256"): ["--curves", "P-256"],
     ("TLSv1.2", "X25519"): ["--tls-max", "1.2", "--curves", "X25519"],
@@ -49,7 +53,11 @@ REPEATS = 4
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--edge-image", default="cdnfoundry/edge-runtime:tls-visibility")
+    parser.add_argument("--classic", action="append", default=[], choices=["visitors", "origins"])
     options = parser.parse_args()
+    expected_visitor = "X25519" if "visitors" in options.classic else "X25519MLKEM768"
+    if "origins" in options.classic:
+        ORIGINS["hybrid"] = ("443", "TLSv1.3", "X25519", "ok", "listen 443 ssl;")
     suffix = uuid.uuid4().hex[:8]
     network = f"cdnf-e2e-tls-{suffix}"
     names = {key: f"cdnf-e2e-tls-{key}-{suffix}" for key in ("ch", "vector", "origin", "cell")}
@@ -124,6 +132,7 @@ def main() -> None:
             time.sleep(6)
             run("docker", "run", "-d", "--name", names["cell"], "--network", network,
                 "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/active.json", "-e", f"EDGE_STATUS_TOKEN={TOKEN}", "-e", "EDGE_CELL_NAME=cell-tls",
+                *(item for direction in options.classic for item in ("-e", f"EDGE_TLS_{direction.upper()}=classic")),
                 "-v", f"{tmp / 'runtime.json'}:/var/lib/cdnfoundry/runtime/active.json:ro",
                 "-v", f"{tmp / 'tls.crt'}:/run/edge/tls.crt:ro", "-v", f"{tmp / 'tls.key'}:/run/edge/tls.key:ro",
                 "--tmpfs", "/var/cache/nginx:rw,noexec,nosuid,size=64m,mode=0777", options.edge_image)
@@ -139,7 +148,7 @@ def main() -> None:
                 for (version, group), arguments in VISITORS.items():
                     statuses = visit(host, *arguments, repeat=2)
                     assert statuses == ["200", "200"], (host, version, group, statuses)
-                    expected[(str(served[host]["domain_id"]), version, group)] += 2
+                    expected[(str(served[host]["domain_id"]), version, expected_visitor if group == "X25519MLKEM768" else group)] += 2
                 assert visit(host, "--plain") == ["200"]
             # Origins: the first request opens a connection and the others use it again.
             for name, (_, version, group, result, _) in ORIGINS.items():
@@ -171,6 +180,11 @@ def main() -> None:
             assert failed == 2 * REPEATS, f"{failed} failed origin handshakes, {2 * REPEATS} requests had no usable connection"
             # A worker keeps its own connections, so a request that lands on another worker opens one more.
             workers = int(run("docker", "exec", names["cell"], "sh", "-c", "ps | grep -c '[w]orker process'").stdout)
+            same = [name for name, (_, version, group, result, _) in ORIGINS.items() if (version, group, result) == ORIGINS["hybrid"][1:4]]
+            if len(same) > 1:
+                # Two origins now count under one label: take the one connection of the other away first.
+                handshakes[ORIGINS["hybrid"][1:4]] -= 1
+                ORIGINS.pop("classic")
             for name, (_, version, group, result, _) in ORIGINS.items():
                 if result == "ok":
                     requests = REPEATS + (2 * len(VISITORS) + 1 if name == "hybrid" else 0)

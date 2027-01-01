@@ -306,6 +306,8 @@ jobs:
         run: python3 tests/e2e/tls_compatibility.py --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci --gateway-image ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:ci
       - name: Qualify that the negotiated TLS version and key exchange are counted
         run: python3 tests/e2e/tls_visibility.py --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
+      - name: Qualify the edge API with the hybrid and with the classic key exchange
+        run: CDNF_TLS_CLIENT_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci python3 tests/e2e/edge_control_key_exchange.py ghcr.io/cdnfoundry/cdnfoundry-edge-control:ci
       - name: Qualify the packet filter with real IPv4 and IPv6 packets in disposable namespaces
         run: PACKET_FILTER_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:ci python3 tests/e2e/packet_filter.py
       - name: Qualify compiled DNS services and telemetry outage serving
