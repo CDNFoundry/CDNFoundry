@@ -417,12 +417,15 @@ test('rollout settings are saved on their own page, not on Upgrade', async ({ pa
     await navigate(page, 'Rollout');
     await expect(page).toHaveURL(/\/rollout$/);
     await page.getByLabel('Rollout mode').selectOption({ label: 'In waves' });
+    await expect(page.getByLabel('Take a PoP out of DNS before its restart')).toHaveValue('on');
+    await page.getByLabel('Take a PoP out of DNS before its restart').selectOption({ label: 'No' });
     await page.getByLabel('Soak after each wave (seconds)').fill('60');
     await page.getByRole('button', { name: 'Save rollout settings' }).click();
     await expect(page).toHaveURL(/\/rollout/);
     await expect(page.getByText('Rollout settings saved')).toBeVisible();
     await expect(page.getByLabel('Soak after each wave (seconds)')).toHaveValue('60');
     await expect(page.getByLabel('Rollout mode')).toHaveValue('waves');
+    await expect(page.getByLabel('Take a PoP out of DNS before its restart')).toHaveValue('off');
     await page.getByLabel('Soak after each wave (seconds)').fill('99999');
     await page.getByRole('button', { name: 'Save rollout settings' }).click();
     await expect(page.getByText(/soak_seconds/)).toBeVisible();

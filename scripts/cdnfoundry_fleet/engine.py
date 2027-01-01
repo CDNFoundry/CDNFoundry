@@ -35,6 +35,7 @@ from .render import Renderer
 from . import management as mg
 from .ssh import SshError, SshTransport, Target, load_targets, save_target
 from .state import FleetState, validate_management_networks
+from .upgrade_drain import UpgradeDrain
 
 RELEASES = "releases"
 INVENTORY = "inventory"
@@ -390,9 +391,13 @@ class FleetEngine:
             preflight=lambda n, m: self._preflight(state, n, m), archives=archives,
             verify=lambda n: gate_with_retry(lambda: node_gate(self.transport, targets[n], state["nodes"][n], state), report=self._report_gate),
             refresh=self._refresh_items, returned=self._forget_deployed,
+            drain=self._upgrade_drain(),
         )
         built.prepared = self._prepared
         return built
+
+    def _upgrade_drain(self) -> UpgradeDrain:
+        return UpgradeDrain(self.edge_lifecycle, self.work / "deploy" / "drained.json")
 
     def _deployed_file(self) -> Path:
         return self.work / "deploy" / "deployed.json"
@@ -1109,7 +1114,7 @@ class FleetEngine:
         return self.upgrade(json.loads(path.read_text(encoding="utf-8")), waves=True, log=log)
 
     def upgrade_plan(self, document: dict[str, Any] | None = None, *, key_pem: str | None = None, canary: str | None = None,
-                     archives: list[Path] | None = None, waves: bool = False) -> tuple[actions.Plan, dict[str, Any], mf.Diff]:
+                     archives: list[Path] | None = None, waves: bool = False, drain: bool | None = None) -> tuple[actions.Plan, dict[str, Any], mf.Diff]:
         manifest = self.verify_release(document or self.automatic_release(), key_pem=key_pem)
         state = self.state()
         current = self.release_manifest()
@@ -1130,17 +1135,22 @@ class FleetEngine:
             if not archive.is_file():
                 raise ValidationError(f"{archive} is not a file")
         # A promotion keeps the canary's place in the order, so the finished steps are recognised.
-        plan = actions.plan_upgrade(state["nodes"], current, manifest, ha_standby=ha_standby, canary=None if waves else canary or (held or {}).get("node"), imports=bool(archives))
+        if drain is None:
+            drain = self.rollout_settings(state)["drain"]
+        # The upload scanner restarts on its own; the PoP keeps answering visitors.
+        drain = drain and manifest.get("component") != "upload_scanner"
+        plan = actions.plan_upgrade(state["nodes"], current, manifest, ha_standby=ha_standby, canary=None if waves else canary or (held or {}).get("node"),
+                                    imports=bool(archives), drain=drain)
         if waves:
             self.wave_plan(plan, state, canary)  # a canary that this update does not change is refused here, before anything runs
         return plan, manifest, mf.diff(current, manifest)
 
     def upgrade(self, document: dict[str, Any] | None = None, *, key_pem: str | None = None, log: Callable[[str], None] | None = None,
-                canary: str | None = None, archives: list[Path] | None = None, waves: bool | None = None) -> actions.Outcome:
+                canary: str | None = None, archives: list[Path] | None = None, waves: bool | None = None, drain: bool | None = None) -> actions.Outcome:
         document = document or self.automatic_release()
         if waves is None:
             waves = self.rollout_settings()["mode"] == "waves" and canary is None
-        plan, manifest, _diff = self.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives, waves=waves)
+        plan, manifest, _diff = self.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives, waves=waves, drain=drain)
         state = self.state()
         self._missing_access(state, [s.node for s in plan.steps])
         if any(state["nodes"].get(s.node, {}).get("role") in {"control", "application", "database"} for s in plan.steps):
@@ -1194,6 +1204,12 @@ class FleetEngine:
             if waves:
                 self.rollout_record().clear()
                 self._rollout_manifest_file().unlink(missing_ok=True)
+            # A PoP that an interrupted run left out of DNS, when this run had no step to put it back.
+            drainer = self._upgrade_drain()
+            for name in drainer.drained():
+                if name in state["nodes"]:
+                    returned, why = drainer.back(name, say)
+                    say(f"{name}: {why}" if returned else f"{name}: NOT back in DNS: {why}")
             # The control plane now runs the new release, so it can enroll a DNS node that predates the agent.
             if self.enroll_dns_nodes(say):
                 followed = self.apply_config(log=say, dns_agents=False)
@@ -1478,13 +1494,14 @@ class ControlActions:
         return json.dumps(hosts)
 
     def upgrade_for_request(self, request: str, document: dict[str, Any], *, key_pem: str | None = None, canary: str | None = None,
-                            archives: list[Path] | None = None, waves: bool | None = None) -> actions.Outcome:
+                            archives: list[Path] | None = None, waves: bool | None = None, drain: bool | None = None) -> actions.Outcome:
         from . import release as rel
 
         if waves is None:
             waves = self.e.rollout_settings()["mode"] == "waves" and canary is None
         held = self.e.held_canary() or self.e.held_rollout()
-        extra = {"waves": True} if waves else {}  # a plain upgrade keeps the call it always made
+        # A plain upgrade keeps the call it always made.
+        extra = ({"waves": True} if waves else {}) | ({} if drain is None else {"drain": drain})
         plan, manifest, _diff = self.e.upgrade_plan(document, key_pem=key_pem, canary=canary, archives=archives, **extra)
         # Reported before anything changes, so an unknown or already finished request stops the upgrade here. A promoted canary is already deploying.
         if not held:

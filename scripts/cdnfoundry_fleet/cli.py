@@ -416,12 +416,16 @@ def parser() -> argparse.ArgumentParser:
     up.add_argument("--canary", help="Update only this edge host and stop; run the same command without --canary to promote the update. With --waves: the host that goes first in the rollout")
     up.add_argument("--waves", action="store_true", default=None, help="Roll the release out in waves (canary host, rest of its PoP, 5 percent, 25 percent, the rest, then the hosts that hold state) and halt on a failure or a limit. Default: the rollout mode of `configure-rollout`")
     up.add_argument("--no-waves", dest="waves", action="store_false", help="Update one host at a time even when the rollout mode is waves")
+    up.add_argument("--drain", action="store_true", default=None, help="Take each PoP out of DNS before its restart and put it back afterwards, which adds about 6 minutes per PoP. Default: the setting of `configure-rollout`, which is on")
+    up.add_argument("--no-drain", dest="drain", action="store_false", help="Restart each PoP while DNS still publishes it: faster, but visitors can see refused connections for about half a minute")
     up.add_argument("--image-archive", action="append", help="`docker save` archive to load on hosts that cannot reach a registry; repeatable")
     ro_cmd = sub.add_parser("rollout", parents=[command_common], help="a rollout in waves: `status`, `resume` after a halt, `rollback` to return its hosts, `groups` to list hosts by region and PoP")
     ro_cmd.add_argument("rollout_action", choices=["status", "resume", "rollback", "groups"], help="status shows the waves and why a rollout halted; resume continues it with the same release; rollback returns every host it changed; groups lists the enabled hosts by region and PoP")
     ro_cmd.add_argument("--json", action="store_true", help="Print the result as JSON")
     cr = sub.add_parser("configure-rollout", parents=[command_common], help="Set how a release rolls out: the mode and the bounds and health limits of the waves")
     cr.add_argument("--mode", choices=list(ROLLOUT_MODES), help="serial changes one host at a time (default); waves runs the waves of `upgrade --waves` for every upgrade")
+    cr.add_argument("--drain", action="store_true", default=None, help="take each PoP out of DNS before an upgrade restarts it (default)")
+    cr.add_argument("--no-drain", dest="drain", action="store_false", help="restart each PoP while DNS still publishes it")
     cr.add_argument("--parallel-total", type=int, help="most hosts changed at the same time (1 to 64, default 12)")
     cr.add_argument("--pop-share-percent", type=int, help="most of one role in one PoP changed at the same time, never the last of two or more (1 to 50, default 34)")
     cr.add_argument("--soak-seconds", type=int, help="wait after each wave before the health reading (0 to 3600, default 120)")
@@ -1203,7 +1207,7 @@ def execute(args: argparse.Namespace) -> int:
                               "next": "set-secret the password if the database is remote, then render and upgrade the control node"
                               if args.mode == "remote" else "render and upgrade the control node"}))
         elif args.command == "configure-rollout":
-            changes = {k: getattr(args, k) for k in ("mode", "parallel_total", "pop_share_percent", "soak_seconds", "error_rate_percent", "p95_latency_ms", "store_lag_seconds")
+            changes = {k: getattr(args, k) for k in ("mode", "drain", "parallel_total", "pop_share_percent", "soak_seconds", "error_rate_percent", "p95_latency_ms", "store_lag_seconds")
                        if getattr(args, k) is not None}
             settings = rollout.normalize_settings({**state["features"].get("rollout", {}), **changes})
             store.configure_feature(state, "rollout", settings)
@@ -2044,7 +2048,7 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         key = Path(args.key_file).read_text(encoding="utf-8") if args.key_file else None
         archives = [Path(name) for name in args.image_archive or []]
         waves = args.waves if args.waves is not None else (engine.rollout_settings()["mode"] == "waves" and not args.canary)
-        plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
+        plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives, waves=waves, drain=args.drain)
         held = engine.held_canary()
         print(f"Profile: {manifest['profile']}; irreversible migration: {'yes' if diff.migrations else 'no'}")
         for name, (old, new) in diff.images.items():
@@ -2068,9 +2072,9 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             action += f", promoting the canary on {held['node']}"
         _confirm(args, action + (f" for update request {args.request}" if args.request else ""))
         if args.request:
-            result = ControlActions(engine).upgrade_for_request(args.request, document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
+            result = ControlActions(engine).upgrade_for_request(args.request, document, key_pem=key, canary=args.canary, archives=archives, waves=waves, drain=args.drain)
         else:
-            result = engine.upgrade(document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
+            result = engine.upgrade(document, key_pem=key, canary=args.canary, archives=archives, waves=waves, drain=args.drain)
         # Stopping after the canary is what was asked for, not a failure.
         if result.held and not result.halted:
             print(json.dumps({"ok": True, "held": True, "detail": result.detail}))

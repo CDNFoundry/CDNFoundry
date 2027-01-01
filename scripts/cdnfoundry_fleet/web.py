@@ -507,6 +507,8 @@ class FleetWeb:
                   "store_lag_seconds": ("Halt above this store lag (seconds)", "5 to 3600. Lag of the changed hosts.")}
         fields = ('<label>Rollout mode<select name="mode">' + "".join(f'<option value="{m}"{" selected" if values["mode"] == m else ""}>{"One host at a time" if m == "serial" else "In waves"}</option>' for m in ro.ROLLOUT_MODES)
                   + '</select><span class="tip"><span>In waves runs the waves of the plan for every upgrade; one host at a time is the default.</span></span></label>'
+                  + '<label>Take a PoP out of DNS before its restart<select name="drain">' + "".join(f'<option value="{v}"{" selected" if values["drain"] == (v == "on") else ""}>{t}</option>' for v, t in (("on", "Yes"), ("off", "No")))
+                  + '</select><span class="tip"><span>Visitors then see no refused connections during an upgrade. It adds about 6 minutes per PoP.</span></span></label>'
                   + "".join(f'<label>{esc(labels[k][0])}<input name="{k}" inputmode="decimal" value="{esc(values[k])}" placeholder="{esc(ro.SETTINGS[k][0])}" required><span class="tip"><span>{esc(labels[k][1])}</span></span></label>' for k in ro.SETTINGS))
         return self.action_form("/rollout/settings", "Save rollout settings", fields=fields)
 
@@ -1522,6 +1524,8 @@ class FleetWeb:
             return job("Return the hosts of the rollout", lambda e: f"{len(e.abandon_rollout())} host(s) returned", "rollback")
         if path == "/rollout/settings":
             changes = {k: (form.get(k) or "").strip() or None for k in ("mode", *ro.SETTINGS)}
+            if form.get("drain") in {"on", "off"}:
+                changes["drain"] = form["drain"] == "on"
             return self._sync("configure-rollout", lambda e: e.configure_rollout(changes), "/rollout", "Rollout settings saved")
         if path.startswith("/config/feature/"):
             feature = path.rsplit("/", 1)[1]

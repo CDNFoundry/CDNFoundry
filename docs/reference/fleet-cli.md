@@ -237,6 +237,8 @@ Set how a release rolls out: the mode and the bounds and health limits of the wa
 | Option | Meaning |
 | --- | --- |
 | `--mode` `MODE` | serial changes one host at a time (default); waves runs the waves of `upgrade --waves` for every upgrade (one of `serial`, `waves`) |
+| `--drain` | take each PoP out of DNS before an upgrade restarts it (default) |
+| `--no-drain` | restart each PoP while DNS still publishes it |
 | `--parallel-total` `PARALLEL_TOTAL` | most hosts changed at the same time (1 to 64, default 12) |
 | `--pop-share-percent` `POP_SHARE_PERCENT` | most of one role in one PoP changed at the same time, never the last of two or more (1 to 50, default 34) |
 | `--soak-seconds` `SOAK_SECONDS` | wait after each wave before the health reading (0 to 3600, default 120) |
@@ -859,6 +861,8 @@ Show, then apply, a rolling upgrade to a signed release manifest.
 | `--canary` `CANARY` | Update only this edge host and stop; run the same command without --canary to promote the update. With --waves: the host that goes first in the rollout |
 | `--waves` | Roll the release out in waves (canary host, rest of its PoP, 5 percent, 25 percent, the rest, then the hosts that hold state) and halt on a failure or a limit. Default: the rollout mode of `configure-rollout` |
 | `--no-waves` | Update one host at a time even when the rollout mode is waves |
+| `--drain` | Take each PoP out of DNS before its restart and put it back afterwards, which adds about 6 minutes per PoP. Default: the setting of `configure-rollout`, which is on |
+| `--no-drain` | Restart each PoP while DNS still publishes it: faster, but visitors can see refused connections for about half a minute |
 | `--image-archive` `IMAGE_ARCHIVE` | `docker save` archive to load on hosts that cannot reach a registry; repeatable |
 
 ## validate

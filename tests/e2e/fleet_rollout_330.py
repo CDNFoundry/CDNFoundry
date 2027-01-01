@@ -43,6 +43,7 @@ ro.atomic_json = _write_without_fsync
 D1, D2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
 LIMIT_SECONDS = 2 * 3600
 # Virtual seconds one step takes on a host. Pulls dominate: a release of about 1 GiB over a 100 Mbit/s link from a regional hub.
+DRAIN_SECONDS = {"out": 345.0, "back": 20.0}  # leave DNS and wait for the TTL plus its margin, then return to DNS
 STEP_SECONDS = {"pull": 45.0, "upload": 8.0, "activate": 35.0, "gate": 20.0, "provision": 3.0, "other": 1.0}
 
 
@@ -141,7 +142,7 @@ def model(waves: list[ro.Wave], nodes: dict[str, dict[str, Any]], settings: dict
     return total
 
 
-def run_rollout(scale: float, *, broken: set[str] | None = None, breach: set[str] | None = None, serving: int = 323, pops: int = 150) -> dict[str, Any]:
+def run_rollout(scale: float, *, broken: set[str] | None = None, breach: set[str] | None = None, serving: int = 323, pops: int = 150, drain: bool = False) -> dict[str, Any]:
     nodes = fleet(serving, pops)
     settings = ro.normalize_settings({"mode": "waves"})
     hosts = SimulatedHosts(scale)
@@ -163,9 +164,18 @@ def run_rollout(scale: float, *, broken: set[str] | None = None, breach: set[str
             hosts.pause(name, "provision")
             return True, ""
 
-        engine = a.Engine(hosts, targets, nodes, root / "bundles", a.Journal(root / "journal.json"), gate=gate, provision=provision)
+        class Dns:
+            def out(self, name: str, _say: Any) -> tuple[bool, str]:
+                time.sleep(DRAIN_SECONDS["out"] * scale)
+                return True, ""
+
+            def back(self, name: str, _say: Any) -> tuple[bool, str]:
+                time.sleep(DRAIN_SECONDS["back"] * scale)
+                return True, ""
+
+        engine = a.Engine(hosts, targets, nodes, root / "bundles", a.Journal(root / "journal.json"), gate=gate, provision=provision, drain=Dns() if drain else None)
         new = manifest("2.0.1", D2)
-        plan = a.plan_upgrade(nodes, manifest("2.0.0", D1), new)
+        plan = a.plan_upgrade(nodes, manifest("2.0.0", D1), new, drain=drain)
         waves = ro.plan_waves(nodes, list(dict.fromkeys(s.node for s in plan.steps)), settings)
         record = ro.Record(root / "rollout.json")
         record.start("simulation", waves)
@@ -204,9 +214,13 @@ def main() -> int:
     good = run_rollout(args.scale)
     report["good_release"] = {k: v for k, v in good.items() if k not in {"changed", "wave_hosts"}}
     checks.append(("a good release reaches all 330 hosts", good["ok"] and good["uploads"] == 330 and len(good["changed"]) == 330, f"{good['uploads']} hosts changed"))
-    checks.append(("it finishes in under two hours", good["measured_virtual_seconds"] < LIMIT_SECONDS, f"{good['measured_virtual_seconds'] / 60:.0f} min measured, {good['model_seconds'] / 60:.0f} min modelled"))
+    checks.append(("without leaving DNS it finishes in under two hours", good["measured_virtual_seconds"] < LIMIT_SECONDS, f"{good['measured_virtual_seconds'] / 60:.0f} min measured, {good['model_seconds'] / 60:.0f} min modelled"))
     checks.append(("no more than 12 hosts change at once", good["peak_hosts_at_once"] <= 12, f"peak {good['peak_hosts_at_once']}"))
     checks.append(("no PoP has more than one host out at once", good["pop_peak"] <= 1, f"peak {good['pop_peak']}"))
+
+    drained = run_rollout(args.scale / 5, drain=True)
+    report["good_release_leaving_dns"] = {k: v for k, v in drained.items() if k not in {"changed", "wave_hosts"}}
+    checks.append(("with each PoP out of DNS for its restart it finishes in under six hours", drained["ok"] and drained["measured_virtual_seconds"] < 6 * 3600, f"{drained['measured_virtual_seconds'] / 60:.0f} min measured"))
 
     zero = run_rollout(0.0)  # the same rollout with every sleep removed: what the engine itself costs on this machine
     report["engine_overhead_wall_seconds"] = zero["wall_seconds"]

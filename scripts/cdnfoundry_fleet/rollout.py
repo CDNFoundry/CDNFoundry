@@ -49,7 +49,7 @@ class RolloutError(FleetError):
 
 
 def default_settings() -> dict[str, Any]:
-    return {"mode": "serial", **{key: (int(low[0]) if key in INTEGER_SETTINGS else low[0]) for key, low in SETTINGS.items()}}
+    return {"mode": "serial", "drain": True, **{key: (int(low[0]) if key in INTEGER_SETTINGS else low[0]) for key, low in SETTINGS.items()}}
 
 
 def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -60,6 +60,10 @@ def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     if mode not in ROLLOUT_MODES:
         raise ValidationError(f"Invalid rollout mode: {mode!r}; use one of {', '.join(ROLLOUT_MODES)}")
     out["mode"] = mode
+    drain = raw.pop("drain", out["drain"])
+    if not isinstance(drain, bool):
+        raise ValidationError("Rollout setting drain must be true or false")
+    out["drain"] = drain
     for key, value in raw.items():
         if key not in SETTINGS:
             raise ValidationError(f"Unknown rollout setting: {key}")

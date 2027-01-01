@@ -123,6 +123,8 @@ EXISTING: dict[tuple[str, str], tuple[str, str | None]] = {
     ("rollout", "rollback"): ("/rollout/rollback", None),
     **{("configure-rollout", option): ("/rollout/settings", option[2:].replace("-", "_")) for option in (
         "--mode", "--parallel-total", "--pop-share-percent", "--soak-seconds", "--error-rate-percent", "--p95-latency-ms", "--store-lag-seconds")},
+    ("configure-rollout", "--drain"): ("/rollout/settings", "drain"),
+    ("configure-rollout", "--no-drain"): ("/rollout/settings", "drain"),
     ("configure-monitoring", "--mode"): (_FEATURE, "mode"),
     ("configure-monitoring", "--host"): (_FEATURE, "host"),
     ("configure-logs", "--mode"): (_FEATURE, "mode"),
@@ -841,6 +843,7 @@ def _upgrade_fields() -> tuple[Field, ...]:
         Field("--image", "Component image with digest", placeholder="registry.example.com/waf@sha256:..."),
         Field("--canary", "Only this edge host first", "select", "nodes:edge,dns-edge"),
         Field("--waves", "Roll out in waves", "check"), Field("--no-waves", "Update one host at a time", "check"),
+        Field("--drain", "Take each PoP out of DNS before its restart", "check"), Field("--no-drain", "Restart PoPs while DNS still publishes them", "check"),
         Field("--image-archive", "Image archives on this computer", "lines", hint="Paths of docker save archives, for hosts without a registry.", placeholder="/srv/images/release.tar"),
     )
 
