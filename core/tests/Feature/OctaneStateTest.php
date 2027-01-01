@@ -272,7 +272,7 @@ class OctaneStateTest extends TestCase
             'Support/SecurityConfig.php:reasons', 'Support/SecurityConfig.php:codes', 'Support/AssistantReplyMarkup.php:converter',
             'Support/VirtualPatches.php:catalog',
             // Tests only.
-            'Support/EdgeCertificateAuthority.php:testingAuthority',
+            'Support/EdgeCertificateAuthority.php:testingMaterial',
         ];
         $found = [];
         foreach (Finder::create()->files()->name('*.php')->in(app_path()) as $file) {
