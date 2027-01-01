@@ -30,7 +30,15 @@ only.
 
 Upstream software is not built, scanned, or signed by this project. This covers Caddy, PostgreSQL, Vector, Prometheus, Alertmanager, node-exporter, Grafana, Loki, ClickHouse, PowerDNS, and dnsdist. PowerDNS Lightning Stream is the exception: it has no published image, so the project builds it from one pinned upstream commit (see below). Compose references each upstream image by its readable tag and exact registry digest, for example `prom/prometheus:v3.13.3@sha256:...`. It mounts the configuration files that CDNFoundry owns. The publishers maintain those images. To upgrade one, change its pinned digest in Compose and qualify the result.
 
-### Signatures of upstream images {#upstream-signatures}
+The runtime store links the `lmdb` library (OpenLDAP Public License) of the Alpine package index. The edge-agent build stage installs `lmdb-dev` and the final image installs `lmdb`; the edge-runtime image already carries `lmdb` for ModSecurity and reads the store through it. The Alpine base images are pinned by digest, so the library version moves only with a base image change. The store adds no Go module and no Lua rock. See [the runtime store](../architecture/runtime-store.md#libraries-and-licences).
+
+PostgreSQL uses the official image and entrypoint with its data directory unchanged. Make a verified backup before you upgrade an existing installation.
+
+Vector uses the official `timberio/vector` image. Vector 0.58 disables environment interpolation by default. The two operator-controlled Vector services set `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true` for their endpoint, authentication, and metadata variables. Keep those configuration files operator-owned and read-only to workloads. Never load tenant-supplied configuration into Vector.
+
+Grafana loads the ClickHouse data source plugin from a pinned download. An init step in `compose.prod.yml` fetches `grafana-clickhouse-datasource` 4.21.3 and checks its SHA-256 before unpacking it.
+
+## Signatures of upstream images {#upstream-signatures}
 
 A digest pins which image is used. It does not say who made it. Where the publisher signs its images, CI also checks that the pinned digest carries a signature from that publisher's own release workflow. For example, if somebody pinned a digest of `powerdns/dnsdist-21` that PowerDNS did not build, CI fails before a release can contain it.
 
@@ -49,14 +57,6 @@ python3 scripts/ci/image_signatures.py --verify --search
 ```
 
 It needs `cosign` and access to the registries. It fails when an image listed as unsigned has a signature now.
-
-The runtime store links the `lmdb` library (OpenLDAP Public License) of the Alpine package index. The edge-agent build stage installs `lmdb-dev` and the final image installs `lmdb`; the edge-runtime image already carries `lmdb` for ModSecurity and reads the store through it. The Alpine base images are pinned by digest, so the library version moves only with a base image change. The store adds no Go module and no Lua rock. See [the runtime store](../architecture/runtime-store.md#libraries-and-licences).
-
-PostgreSQL uses the official image and entrypoint with its data directory unchanged. Make a verified backup before you upgrade an existing installation.
-
-Vector uses the official `timberio/vector` image. Vector 0.58 disables environment interpolation by default. The two operator-controlled Vector services set `VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION=true` for their endpoint, authentication, and metadata variables. Keep those configuration files operator-owned and read-only to workloads. Never load tenant-supplied configuration into Vector.
-
-Grafana loads the ClickHouse data source plugin from a pinned download. An init step in `compose.prod.yml` fetches `grafana-clickhouse-datasource` 4.21.3 and checks its SHA-256 before unpacking it.
 
 ## Verify a release
 
