@@ -1,6 +1,6 @@
 ---
 title: Post-quantum key exchange
-description: What the hybrid key exchange protects, how every connection falls back to the classic one, and how to turn it off for visitors, origins, internal connections, or the panels.
+description: What the post-quantum key exchange protects, how every connection falls back to the classic one, and how to turn it off in each direction.
 ---
 
 # Post-quantum key exchange
