@@ -256,8 +256,9 @@ def container_limits(shells: dict[str, Shell]) -> None:
 
     script = r"""for id in $(docker ps -q --no-trunc); do
   set -- $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Pid}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.PidsLimit}} {{.RestartCount}}' "$id")
-  peak=$(cat $(find /sys/fs/cgroup -path "*$id*" -name pids.peak | head -n 1))
-  echo "LIMITS $1 uid=$(stat -c %u /proc/$2) readonly=$3 limit=$4 restarts=$5 peak=$peak"
+  # A container that is between two restarts has neither a process nor a control group.
+  peak=$(find /sys/fs/cgroup -path "*$id*" -name pids.peak -exec cat {} + | head -n 1)
+  echo "LIMITS $1 uid=$(stat -c %u /proc/$2 2>/dev/null || echo 0) readonly=$3 limit=$4 restarts=$5 peak=${peak:-0}"
 done"""
     wrong, seen = [], 0
     for host, shell in shells.items():

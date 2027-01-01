@@ -262,7 +262,7 @@ def standby() -> str:
     valkey = re.search(r"VALKEY:(\S+)", shells["control"].run_script("sed -n 's/^requirepass /VALKEY:/p' /etc/cdnfoundry/secrets/valkey.conf")).group(1)
     password = PASSWORDS["CONTROL_REPLICATION_PASSWORD"]
     # The second control host starts as a copy of the files of the first.
-    for path in ("/etc/cdnfoundry", "/opt/cdnfoundry/.env.prod"):
+    for path in ("/etc/cdnfoundry", "/opt/cdnfoundry/.env.prod", "/opt/cdnfoundry/generated"):
         packed = install.subprocess.run(["docker", "exec", f"{install.PREFIX}-control", "tar", "-C", "/", "-cf", "-", path.lstrip("/")], capture_output=True, check=True).stdout
         install.subprocess.run(["docker", "exec", "-i", f"{install.PREFIX}-db-1", "tar", "-C", "/", "-xf", "-"], input=packed, check=True)
     for host, (name, role, own, peer) in nodes.items():
