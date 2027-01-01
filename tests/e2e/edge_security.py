@@ -4,6 +4,7 @@
 import json
 import os
 import pathlib
+import re
 import secrets
 import subprocess
 import tempfile
@@ -29,7 +30,7 @@ PASSWORD = f"Security-1-{secrets.token_urlsafe(18)}"
 DOMAIN = f"profile-{RUN_ID}.e2e.test"
 PRESET_LIMITS = {
     "standard": {
-        "requests_per_second": 100, "request_burst": 200, "connections_per_client": 64,
+        "requests_per_second": 100, "request_burst": 200, "domain_requests_per_second": 1000, "connections_per_client": 64,
         "connections_per_domain": 512, "tls_handshakes_per_second": 50,
         "maximum_request_body_size": 8388608, "maximum_header_size": 32768,
         "client_header_timeout": 10, "client_body_timeout": 30, "keepalive_timeout": 30,
@@ -40,7 +41,7 @@ PRESET_LIMITS = {
         "cache_admissions_per_second": 50,
     },
     "protected": {
-        "requests_per_second": 50, "request_burst": 75, "connections_per_client": 24,
+        "requests_per_second": 50, "request_burst": 75, "domain_requests_per_second": 475, "connections_per_client": 24,
         "connections_per_domain": 256, "tls_handshakes_per_second": 20,
         "maximum_request_body_size": 4194304, "maximum_header_size": 16384,
         "client_header_timeout": 7, "client_body_timeout": 15, "keepalive_timeout": 15,
@@ -51,7 +52,7 @@ PRESET_LIMITS = {
         "cache_admissions_per_second": 20,
     },
     "quarantine": {
-        "requests_per_second": 10, "request_burst": 10, "connections_per_client": 4,
+        "requests_per_second": 10, "request_burst": 10, "domain_requests_per_second": 90, "connections_per_client": 4,
         "connections_per_domain": 48, "tls_handshakes_per_second": 5,
         "maximum_request_body_size": 1048576, "maximum_header_size": 8192,
         "client_header_timeout": 5, "client_body_timeout": 10, "keepalive_timeout": 5,
@@ -321,6 +322,9 @@ def main() -> None:
             "origin-capacity.example": host(7, origin_max_connections=1),
             "quarantine.example": host(8, state="quarantined"),
             "body.example": host(9, maximum_request_body_size=8),
+            "domain-rate.example": host(10, domain_requests_per_second=3),
+            # A snapshot without the domain's own limit: 8 times the client rate plus the burst, so 9 a second.
+            "derived-rate.example": host(11, requests_per_second=1, request_burst=1),
         }
         state = {"schema_version": 1, "sequence": 1, "generation_id": "e2e-generation-1", "certificates": {}, "hosts": hosts}
         runtime = temporary / "active.json"
@@ -368,6 +372,18 @@ def main() -> None:
             )
             assert "client_rate_exceeded" in rate_results.stdout, rate_results.stdout
             status(curl("healthy.example"), 200)
+
+            # The domain's own limit counts every client together, so each request here comes from another one.
+            for name, allowed in (("domain-rate.example", 3), ("derived-rate.example", 9)):
+                answers = run(
+                    "docker", "run", "--rm", "--network", f"container:{NAME}", "--entrypoint", "sh", "curlimages/curl:8.16.0", "-c",
+                    "for n in $(seq 1 30); do "
+                    f"curl -sS -D /tmp/rate-$n -o /dev/null -H 'Host: {name}' -H \"X-Forwarded-For: 198.51.100.$n\" http://127.0.0.1:8080/ & "
+                    "done; wait; cat /tmp/rate-*", check=False).stdout
+                served = len(re.findall(r"^HTTP/1.1 200", answers, re.M))
+                # The burst may cross into a second and a third one-second bucket on a slow runner.
+                assert allowed <= served <= allowed * 3 < 30, (name, served, answers[-600:])
+                assert "domain_rate_exceeded" in answers and "client_rate_exceeded" not in answers, (name, answers[-600:])
 
             slow = subprocess.Popen(["docker", "run", "--rm", "--name", SLOW_CLIENT, "--network", f"container:{NAME}", "curlimages/curl:8.16.0", "-sS", "-H", "Host: connections.example", "http://127.0.0.1:8080/slow"], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             time.sleep(0.8)

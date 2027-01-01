@@ -4052,7 +4052,9 @@ function M.access()
     local rps = tonumber(limits.requests_per_second) or 100
     local burst = tonumber(limits.request_burst) or 200
     if client_requests and client_requests > rps + burst then return security_reject(429, "client_rate_exceeded") end
-    if domain_requests and domain_requests > rps * 8 + burst then return security_reject(429, "domain_rate_exceeded") end
+    -- A snapshot from a control plane that does not send the domain's own limit yet gets the value that used to be fixed.
+    local domain_rps = tonumber(limits.domain_requests_per_second) or (rps * 8 + burst)
+    if domain_requests > domain_rps then return security_reject(429, "domain_rate_exceeded") end
     local client_connection_key = "security:conn:client:" .. tostring(config.domain) .. ":" .. client_hash
     local domain_connection_key = "security:conn:domain:" .. tostring(config.domain)
     local client_connections = ngx.shared.traffic_limits:incr(client_connection_key, 1, 0)
@@ -4099,9 +4101,9 @@ function M.access()
         if rewrite_query ~= false then ngx.req.set_uri_args(rewrite_query) end
         note_request_rule("rewrite", rewrite_rule.id)
     end
+    M.clear_forged_headers(config)
     request_header_rules(request_rules, request)
     local cache = config.cache or {}
-    M.clear_forged_headers(config)
     prepare_compression(config, emergency)
     local cache_rule = matching_cache_rule(request_rules, request)
     if cache_rule then note_request_rule("cache", cache_rule.id) end
