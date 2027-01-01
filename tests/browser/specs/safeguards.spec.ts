@@ -65,3 +65,46 @@ test('a pool returns to the values it had before a change', async ({ page }) => 
     await modal.getByRole('button', { name: 'Return to these values' }).click();
     await expect(limit).toHaveValue(before);
 });
+
+/** Withdraws or restores the quarantine pool every installation starts with. */
+async function switchQuarantinePool(page: Page, action: 'Withdraw' | 'Restore'): Promise<void> {
+    await page.goto('/admin/edge-pools');
+    await settle(page);
+    const row = page.locator('table tbody tr').filter({ hasText: 'quarantine-default' });
+    await row.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: action, exact: true }).filter({ visible: true }).click();
+    if (action === 'Withdraw') {
+        await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Confirm' }).click();
+    }
+    await settle(page);
+    if (action === 'Withdraw') {
+        await expect(row).toContainText('Withdrawn');
+    } else {
+        await expect(row).not.toContainText('Withdrawn');
+    }
+}
+
+test('quarantine without a serving quarantine pool says why and changes nothing', async ({ page }) => {
+    await openAdmin(page, '/admin');
+    await switchQuarantinePool(page, 'Withdraw');
+    // Only a domain with a proxied record can be quarantined.
+    await page.goto('/admin/domains');
+    await settle(page);
+    await page.getByPlaceholder('Search domains', { exact: true }).fill('tenant-30.example.net');
+    await settle(page);
+    await page.getByRole('link', { name: 'tenant-30.example.net', exact: true }).click();
+    await settle(page);
+    // The request limit of the whole domain is named next to the limit of one client.
+    await expect(page.getByText('req/s per client').first()).toBeVisible();
+    await expect(page.getByText('req/s per cell').first()).toBeVisible();
+    await page.getByRole('button', { name: 'More actions' }).first().click();
+    await page.getByRole('menuitem', { name: 'Quarantine domain' }).click();
+    await page.locator('.fi-modal-window:visible').getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByText('Nothing was changed')).toBeVisible();
+    await expect(page.getByText('The quarantine service pool "quarantine-default" is withdrawn.')).toBeVisible();
+    await expectAccessible(page);
+    await page.reload();
+    await settle(page);
+    await expect(page.getByText('Quarantined', { exact: true })).toHaveCount(0);
+    await switchQuarantinePool(page, 'Restore');
+});
