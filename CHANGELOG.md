@@ -27,7 +27,7 @@ single source of truth; `make version-check` enforces it.
 ### Fixed
 
 - **Requests from many new addresses** no longer slow an edge down while it makes room in its counters.
-- **A form sent to an upload address set to "Body is the file"** has every part scanned instead of being refused.
+- **A form sent to an upload address set to "Body is the file"** is opened and every part is scanned, so a form no longer hides a file.
 - **Forged visitor address headers** no longer reach the origin.
 - **Failed nameserver checks of new domains** no longer count against platform health.
 - **An unavailable queue** answers 503 `queue_unavailable` with `Retry-After` instead of 500.
