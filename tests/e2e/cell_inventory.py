@@ -45,7 +45,7 @@ def main() -> None:
             run("docker", "build", "--progress=plain", "--load", "-t", IMAGE, "-f", "docker/openresty/Dockerfile", ".")
             run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=cell-inventory.test", "-keyout", str(work / "tls.key"), "-out", str(work / "tls.crt"))
             run("docker", "network", "create", network)
-            run("docker", "run", "-d", "--name", vector, "--network", network, "--network-alias", "vector", "alpine:3.22", "sleep", "600")
+            run("docker", "run", "-d", "--name", vector, "--network", network, "--network-alias", "vector", "alpine:3.24", "sleep", "600")
             started.append(vector)
 
             for slot, name in enumerate(names, 1):

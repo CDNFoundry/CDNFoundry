@@ -70,7 +70,7 @@ def main() -> None:
         publish_registry('tampered', b'not the package')
         run('docker', 'network', 'create', network)
         run('docker', 'run', '-d', '--name', f'{network}-origin', '--network', network, '-v', f'{served}:/srv:ro',
-            'python:3.13-alpine@sha256:399babc8b49529dabfd9c922f2b5eea81d611e4512e3ed250d75bd2e7683f4b0', 'python3', '-c', '''
+            'python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e', 'python3', '-c', '''
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import os
 os.chdir('/srv')

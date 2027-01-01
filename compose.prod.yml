@@ -467,7 +467,7 @@ services:
     pids_limit: 512
     read_only: true
     tmpfs: [/tmp, /var/run]
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [control]
     environment:
       POSTGRES_DB: cdnf
@@ -519,7 +519,7 @@ services:
     pids_limit: 256
     read_only: true
     tmpfs: [/tmp]
-    image: quay.io/coreos/etcd:v3.6.11@sha256:6ae247c7666ceec554c51ba1f9bc8dd2212f975370dbd65710c9ca0e36ae1fff
+    image: quay.io/coreos/etcd:v3.6.18@sha256:e7cdad1d740f7bc56a7a7e74fcb25a69da77cf73794d9c196023c9d848fc084f
     profiles: [database-etcd]
     command: [/usr/local/bin/etcd]
     volumes: [etcd-data:/var/lib/etcd-data]
@@ -607,7 +607,7 @@ services:
     pids_limit: 512
     read_only: true
     tmpfs: [/tmp, /var/run]
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [usage]
     environment:
       POSTGRES_DB: cdnfoundry_usage
@@ -729,7 +729,7 @@ services:
     pids_limit: 64
     read_only: true
     tmpfs: [/tmp]
-    image: valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff
+    image: valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
     profiles: [control]
     # Queues, sessions, and locks: persistent, and never evicted. The password comes from a mounted
     # configuration file, so it is not on the command line or in `docker inspect`.
@@ -751,7 +751,7 @@ services:
     pids_limit: 64
     read_only: true
     tmpfs: [/tmp]
-    image: valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff
+    image: valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
     profiles: [control]
     # Application cache only: rebuildable, not persisted, and evicted least-recently-used when full.
     command: [valkey-server, /run/secrets/valkey.conf, --save, "", --appendonly, "no", --maxmemory, 512mb, --maxmemory-policy, allkeys-lru]
@@ -772,7 +772,7 @@ services:
     pids_limit: 512
     read_only: true
     tmpfs: [/tmp, /var/run]
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [control]
     environment:
       POSTGRES_DB: pdns
@@ -952,7 +952,7 @@ services:
     mem_limit: 128m
     pids_limit: 64
     read_only: true
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [tools]
     command: [psql, -v, ON_ERROR_STOP=1, -h, pdns-db, -U, pdns, -d, pdns, -f, /migrations/2026_07_17_000001_add_powerdns_metadata_tables.sql]
     environment: { PGPASSWORD: "${PDNS_DB_PASSWORD}" }
@@ -1005,7 +1005,7 @@ services:
     read_only: true
     # The entrypoint writes the first user into users.d at every start.
     tmpfs: [/tmp, /etc/clickhouse-server/users.d]
-    image: clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720
+    image: clickhouse/clickhouse-server:26.8.83.3-alpine@sha256:d9e1f5e6bbf0d80d27a4a34387f446b822125645605b94d8f48c7dda29731be0
     profiles: [telemetry]
     environment:
       CLICKHOUSE_DB: cdnf
@@ -1043,7 +1043,7 @@ services:
     pids_limit: 1024
     read_only: true
     tmpfs: [/tmp]
-    image: clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720
+    image: clickhouse/clickhouse-server:26.8.83.3-alpine@sha256:d9e1f5e6bbf0d80d27a4a34387f446b822125645605b94d8f48c7dda29731be0
     profiles: [tools]
     entrypoint: [sh, /migrate.sh]
     environment:
@@ -1102,7 +1102,7 @@ services:
     mem_limit: 64m
     pids_limit: 32
     read_only: true
-    image: busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+    image: busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
     profiles: [telemetry]
     # Loki's image has no shell or HTTP client, so this also supplies a static busybox for its health check.
     command: [sh, -c, "chown 10001:10001 /loki && cp /bin/busybox /tools/busybox && chmod 0555 /tools/busybox"]
@@ -1141,7 +1141,7 @@ services:
 
   docker-socket-proxy:
     logging: *bounded-logging
-    image: tecnativa/docker-socket-proxy:0.3.0@sha256:9e4b9e7517a6b660f2cc903a19b257b1852d5b3344794e3ea334ff00ae677ac2
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
     profiles: [logs]
     # The image writes its configuration beside the template, which a read-only root file system refuses, so it goes to /tmp.
     entrypoint: [sh, -c]
@@ -1227,7 +1227,7 @@ services:
     pids_limit: 256
     read_only: true
     tmpfs: [/tmp]
-    image: prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
     profiles: [telemetry]
     group_add: ["82"]
     # Retention is explicit: it matches the typed telemetry.prometheus_retention_days default.
@@ -1264,7 +1264,7 @@ services:
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
     pids_limit: 64
-    image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     profiles: [telemetry]
     command:
       - sh
@@ -1280,7 +1280,7 @@ services:
   grafana-control-db-provision:
     logging: *bounded-logging
     <<: *hardened
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [telemetry]
     environment:
       PGHOST: ${GRAFANA_POSTGRES_PROVISION_HOST}
@@ -1385,7 +1385,7 @@ services:
     <<: *hardened
     mem_limit: 128m
     pids_limit: 64
-    image: python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5
+    image: python:3.13-alpine3.24@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
     profiles: [telemetry]
     # Reconciles what file provisioning cannot hold: library panels, teams, folder permissions, team homes, and playlists.
     command: [python3, /bootstrap/bootstrap.py]
@@ -1416,7 +1416,7 @@ services:
     <<: *hardened
     mem_limit: 128m
     pids_limit: 128
-    image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     profiles: [control, dns, edge, telemetry, application]
     command: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --path.rootfs=/host/root, --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)]
     pid: host
@@ -1440,7 +1440,7 @@ services:
     user: "65534:65534"
     mem_limit: 128m
     pids_limit: 256
-    image: prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     profiles: [telemetry]
     command: [--config.file=/etc/blackbox/blackbox.yml]
     volumes:
@@ -1461,7 +1461,7 @@ services:
     pids_limit: 128
     read_only: true
     tmpfs: [/tmp]
-    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     profiles: [telemetry]
     entrypoint: [/bin/sh, /usr/local/bin/alertmanager-start]
     # The webhook bearer token is root:82 mode 0640, the same group Prometheus joins to read it. Without the group every
@@ -1886,7 +1886,7 @@ services:
     mem_limit: 64m
     pids_limit: 32
     read_only: true
-    image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     profiles: [edge]
     command: [chown, "10101:10101", /state]
     volumes: [edge-gateway-state:/state]

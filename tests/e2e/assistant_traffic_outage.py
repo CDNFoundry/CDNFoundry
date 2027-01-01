@@ -14,8 +14,8 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[2]
-POSTGRES = 'postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b'
-CLICKHOUSE = 'clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720'
+POSTGRES = 'postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df'
+CLICKHOUSE = 'clickhouse/clickhouse-server:26.8.83.3-alpine@sha256:d9e1f5e6bbf0d80d27a4a34387f446b822125645605b94d8f48c7dda29731be0'
 PHP = r"""
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';

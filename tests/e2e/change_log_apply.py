@@ -312,7 +312,7 @@ def main() -> None:
             sh("docker", "run", "-d", "--name", NGINX, "--network", NETWORK, "--network-alias", "edge-control", "-v", f"{ROOT / 'core'}:/app:ro",
                "-v", f"{ROOT / 'docker/nginx/edge-control.conf'}:/etc/nginx/conf.d/edge-control.conf:ro", "-v", f"{work / 'server.crt'}:/run/secrets/edge-control-server.crt:ro",
                "-v", f"{work / 'server.key'}:/run/secrets/edge-control-server.key:ro", "-v", f"{work / 'ca.crt'}:/run/secrets/edge-identity-ca.crt:ro",
-               "-v", f"{work / 'edge-proxy-secret.conf'}:/run/secrets/edge-proxy-secret.conf:ro", "nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7")
+               "-v", f"{work / 'edge-proxy-secret.conf'}:/run/secrets/edge-proxy-secret.conf:ro", "nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8")
             containers.append(NGINX)
             wait(lambda: sh("docker", "exec", NGINX, "wget", "-q", "-O", "/dev/null", "--no-check-certificate", "https://127.0.0.1:8443/healthz", check=False).returncode == 0, "the control plane TLS listener")
 

@@ -163,7 +163,7 @@ class RoutingContractTest(unittest.TestCase):
     def amtool(self, *arguments: str) -> str:
         completed = subprocess.run(
             ["docker", "run", "--rm", "--entrypoint", "/bin/amtool", "-v", f"{ROOT / 'docker/alertmanager'}:/a:ro",
-             "prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a", *arguments],
+             "prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36", *arguments],
             check=True, capture_output=True, text=True)
         return completed.stdout.strip()
 

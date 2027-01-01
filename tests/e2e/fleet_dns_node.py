@@ -215,7 +215,7 @@ class Node:
             "dnsdist": {"mem_limit": "192m", "ports": "!reset"},
             "node-exporter": {"mem_limit": "64m", "ports": "!reset"},  # two hosts on one machine cannot both publish 9100
             # The geolocation databases come from a local volume instead of a download.
-            "mmdb-updater": {"image": "alpine:3.22", "entrypoint": ["sh", "-c", "cp /seed/*.mmdb /mmdb/ && exec sleep 3600"], "command": [], "user": "root",
+            "mmdb-updater": {"image": "alpine:3.24", "entrypoint": ["sh", "-c", "cp /seed/*.mmdb /mmdb/ && exec sleep 3600"], "command": [], "user": "root",
                              "mem_limit": "32m", "volumes": [f"{MMDB}:/seed:ro"]},
         }
         if "dns-agent" in services:

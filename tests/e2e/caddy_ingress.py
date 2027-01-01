@@ -13,7 +13,7 @@ import uuid
 from docker_images import ensure_image
 
 ROOT = Path(__file__).resolve().parents[2]
-BUSYBOX = 'busybox:1.38.0-musl@sha256:32b5cdad7cce41dfd53d0ae06baebcf8357a147ee7694dc706911c373bc30c37'
+BUSYBOX = 'busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c'
 
 
 def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:

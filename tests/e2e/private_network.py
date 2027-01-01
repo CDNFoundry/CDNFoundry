@@ -43,7 +43,7 @@ HOSTS = {"control-1": 10, "near": 11, "far": 12, "sixonly": 13, "edge6": 14, "hu
 CREATED: list[str] = []
 SEEN: list[bytes] = []
 # The image of every simulated host. CDNF_MESH_IMAGE names one built from this beforehand.
-HOST_DOCKERFILE = "FROM alpine:3.22\nRUN apk add --no-cache python3 wireguard-tools iproute2 iptables ip6tables\n"
+HOST_DOCKERFILE = "FROM alpine:3.24\nRUN apk add --no-cache python3 wireguard-tools iproute2 iptables ip6tables\n"
 
 
 def docker(*args: str, check: bool = True, stdin: bytes | None = None, timeout: int = 600) -> str:

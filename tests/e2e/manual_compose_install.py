@@ -126,7 +126,7 @@ def start_hosts(images: dict[str, str], revision: str = "") -> None:
     names = [f"{name}.ops.example.com" for name in ("control", "edge-control", "telemetry", "grafana")]
     records = [f"--address=/{name}/{ADDRESSES['control']}" for name in names]
     blocked = [f"--address=/{name}/0.0.0.0" for name in ("letsencrypt.org", "zerossl.com", "pki.goog")]
-    run("docker", "run", "-d", "--name", f"{PREFIX}-resolver", "--network", PREFIX, "--ip", RESOLVER, "alpine:3.22", "sh", "-c",
+    run("docker", "run", "-d", "--name", f"{PREFIX}-resolver", "--network", PREFIX, "--ip", RESOLVER, "alpine:3.24", "sh", "-c",
         "apk add --no-cache dnsmasq >/dev/null && exec dnsmasq -k --user=root " + " ".join(records + blocked))
     for host, address in ADDRESSES.items():
         run("docker", "run", "-d", "--privileged", "--name", f"{PREFIX}-{host}", "--hostname", HOSTNAMES[host], "--network", PREFIX,

@@ -14,7 +14,7 @@ import urllib.request
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-BUSYBOX = "busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+BUSYBOX = "busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c"
 RUNTIME_IMAGE = os.environ.get("CDNF_RUNTIME_IMAGE", "cdnfoundry/edge-runtime:e2e")
 from runtime_store_support import prepare, publish_runtime, store_mount  # noqa: E402
 BASE_URL = os.environ.get("CDNF_BASE_URL", "http://localhost:8080").rstrip("/")

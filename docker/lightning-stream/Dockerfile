@@ -4,7 +4,7 @@
 # shares the database files.
 ARG LIGHTNING_STREAM_VERSION=v1.0.5
 ARG LIGHTNING_STREAM_COMMIT=143e640f9953969f2381ab8c2219db0f895457ad
-FROM golang:1.26-trixie@sha256:5a35c26212eb84c9a259227f65257b26cd50aa3a6bcf6365de9d74da362019eb AS builder
+FROM golang:1.26-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045 AS builder
 ARG LIGHTNING_STREAM_VERSION
 ARG LIGHTNING_STREAM_COMMIT
 WORKDIR /src
@@ -22,7 +22,7 @@ RUN GOBIN=/usr/local/bin go install -trimpath ./cmd/lightningstream \
 
 # The runtime holds only what the service runs: the binary, the Debian glibc it links against, bash for the health
 # check, and the CA bundle. No package manager or unused system package ships, so nothing in it waits on a Debian fix.
-FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS runtime-files
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS runtime-files
 RUN apt-get update -qq \
     && apt-get install -yqq --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*

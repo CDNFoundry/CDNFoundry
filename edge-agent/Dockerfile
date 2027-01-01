@@ -1,4 +1,4 @@
-FROM golang:1.26.12-alpine@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674 AS build
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 ENV GOMAXPROCS=2 GOFLAGS=-p=2
 # The runtime store links the system LMDB library (cgo), so the same library version writes and reads it.
 RUN apk add --no-cache build-base lmdb-dev

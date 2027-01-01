@@ -35,7 +35,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/e2e"))
 import managed_waf  # noqa: E402  (the cell runtime host fixture)
 
-CLICKHOUSE = "clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720"
+CLICKHOUSE = "clickhouse/clickhouse-server:26.8.83.3-alpine@sha256:d9e1f5e6bbf0d80d27a4a34387f446b822125645605b94d8f48c7dda29731be0"
 VECTOR = "timberio/vector:0.58.0-debian@sha256:1c1ea358c617ea0b23003d5af87f7a678b30f8f7096437e680380c47fc13d2d9"
 CURL = "curlimages/curl:8.16.0"
 COMPOSE = ["docker", "compose", "-f", "compose.dev.yml", "-f", "compose.test.yml"]

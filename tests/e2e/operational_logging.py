@@ -67,7 +67,7 @@ def main() -> None:
         run(
             "docker", "run", "-d", "--name", FIXTURE,
             "--label", f"com.docker.compose.service={service}",
-            "alpine:3.22", "sh", "-c",
+            "alpine:3.24", "sh", "-c",
             f"printf '%s\\n' '{operational}' '{access_event}' '{plain_access_event}'; sleep 30",
         )
         deadline = time.monotonic() + 45

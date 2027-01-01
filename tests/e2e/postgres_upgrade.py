@@ -22,7 +22,7 @@ def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument('--image', default='postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b')
+    parser.add_argument('--image', default='postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df')
     image = parser.parse_args().image
     ensure_image(PREVIOUS)
     name = 'cdnf-postgres-' + uuid.uuid4().hex[:12]
@@ -54,7 +54,7 @@ def main() -> None:
             run('docker', 'rm', name)
             start(image)
             assert query("SELECT payload->>'kept' FROM retained WHERE id=1").stdout.strip() == 'true'
-            assert query('SHOW server_version').stdout.startswith('18.6')
+            assert query('SHOW server_version').stdout.startswith(args.image.split(':')[1].split('-')[0])
             assert query('SELECT 1', password='incorrect', check=False).returncode != 0
             query("BEGIN; INSERT INTO retained VALUES (2, '{}'); ROLLBACK;")
             assert query('SELECT count(*) FROM retained').stdout.strip() == '1'
