@@ -80,6 +80,7 @@ stored event. The indexes cover rows written after the migration that adds them.
 | `edge_ttfb_ms` | nullable unsigned integer: milliseconds from the first byte of the request to the cell sending the response headers. Null when the cell did not reach that point, such as a TLS error, and never 0 for a missing sample. A value above `request_time_ms` is capped to it |
 | `server_protocol` | `h2`, `h3`, `http/1.1`, or empty |
 | `ssl_protocol`, `ssl_cipher` | 16 and 64 characters |
+| `tls_group` | the key exchange group of the visitor's connection: `X25519MLKEM768` (hybrid), `X25519`, `X448`, `P-256`, `P-384`, `P-521`, `other`, `none` for TLS 1.2 without one, or empty for plain HTTP and for an edge that does not report it |
 | `scheme` | `http`, `https`, or empty |
 | `ip_version` | `4`, `6`, or empty, read from `client_ip` |
 | `request_id` | letters, digits, and hyphens only, 64 characters |
@@ -189,6 +190,7 @@ ClickHouse materialized views roll raw events into smaller tables as they arrive
 | Edge usage hourly (`edge_usage_hourly`) | domain, hour. Counters: allowed requests, `bytes_in`, `bytes_out` (bytes sent) and cache hits, the same definitions as the cell counters. Blocked requests and other events are not counted. `edge_usage_hourly_start` records the first hour it holds in full | 400 days |
 | Traffic 1-minute (`edge_traffic_1m`) | domain, PoP, region, edge, method, protocol, IP version, status, cache status, origin role, WAF action, security class, country. It has no hostname, so it stays small | 48 hours |
 | Traffic hourly and daily (`edge_traffic_hourly`, `edge_traffic_daily`) | the 1-minute keys plus hostname and TLS version and cipher | 400 days, 3 years |
+| TLS hourly (`edge_tls_hourly`) | domain, PoP, region, edge, TLS version, key exchange group. HTTPS requests only | 400 days |
 | Latency hourly and daily (`edge_latency_hourly`, `edge_latency_daily`) | domain, hostname, country, edge, cache status. One column, `timings`, holds a histogram of all eight [response times](../guides/analytics.md#response-time): how many requests took how long. See [Response time histograms](#response-time-histograms). It has no backfill: days from before release 2.12.0 are read from the percentile states that the traffic rollups and the older columns of these tables hold | 400 days, 3 years |
 | Volume 1-minute and hourly (`edge_volume_1m`, `edge_volume_hourly`) | domain, PoP, region, edge, cell, country. Counters: requests, `bytes_in` (upload) and `bytes_sent` (download). Nothing per hostname, path, or client | 48 hours, 400 days |
 | DNS hourly (`dns_hourly`) | domain, zone, hour, type, response code, geography, cluster | 400 days |
