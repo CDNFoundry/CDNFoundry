@@ -7,6 +7,35 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+### Added
+
+- **PoPs leave DNS during an upgrade.** Fleet takes each PoP out of DNS before it restarts it and puts it back after its health
+  check, so visitors no longer meet a PoP that refuses connections. It adds about 6 minutes per PoP; `--no-drain` skips it. See
+  [PoPs leave DNS](docs/operations/fleet-engine.md#pops-leave-dns).
+- **The request limit of a whole domain is a visible setting.** An administrator can see and raise it, a new alert tells when a domain
+  reaches it, and its refusals have their own reason. See [Limits](docs/reference/limits.md).
+- **Filters for the operations list.** `GET /api/admin/operations` takes `status` and `type`.
+
+### Changed
+
+- **The first certificate is ordered at once.** The random delay applies only while five or more orders wait to start.
+- **A flood costs less CPU for logs.** The log pipeline has a CPU limit (`VECTOR_CPUS`), and each edge worker writes at most 50 rows a
+  second for requests over a limit. Totals stay exact. See [Which requests are kept](docs/guides/logs.md#which-requests-are-kept).
+- **WAF scoring waits longer on a busy edge,** 5 seconds instead of 2 (`EDGE_WAF_SCORE_TIMEOUT_MS`). When scoring fails, the request is
+  still checked with the rules the domain turned off left out.
+
+### Fixed
+
+- **Requests from many new addresses** no longer slow an edge down while it makes room in its counters.
+- **A form sent to an upload address set to "Body is the file"** has every part scanned instead of being refused.
+- **Forged visitor address headers** no longer reach the origin.
+- **Failed nameserver checks of new domains** no longer count against platform health.
+- **An unavailable queue** answers 503 `queue_unavailable` with `Retry-After` instead of 500.
+- **A request line the edge cannot read,** such as `CONNECT`, answers 400 or 405 instead of 500.
+- **Internet Intelligence** can measure a domain that this CDN serves, on ports 80 and 443.
+- **Quarantine without a serving pool** says what is wrong and changes nothing. It answered 404.
+- **The first publication of a large DNS zone** no longer stores records twice when PowerDNS answers slowly.
+
 ## [2.12.0] - 2026-12-31
 
 ### Added
