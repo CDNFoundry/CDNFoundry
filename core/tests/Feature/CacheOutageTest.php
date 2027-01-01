@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\Domain;
 use App\Models\User;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /** The cache holds no record, so the control plane keeps working while its Valkey is gone. */
@@ -40,6 +42,19 @@ class CacheOutageTest extends TestCase
         }
         $this->get('/admin/domains')->assertOk();
         $this->get('/health')->assertOk();
+    }
+
+    public function test_a_change_that_cannot_be_queued_answers_a_stable_503(): void
+    {
+        config(['queue.default' => 'redis']);
+        $this->app->forgetInstance('queue');
+        $this->app->forgetInstance('queue.connection');
+        $this->actingAs(User::factory()->create(['type' => 'admin']));
+        $domain = Domain::query()->create(['name' => 'queue.example.test', 'display_name' => 'Queue', 'lifecycle_state' => 'active', 'revision' => 1, 'nameservers_verified_at' => now()]);
+
+        $this->postJson("/api/domains/{$domain->id}/dns/records", ['type' => 'A', 'name' => 'www', 'content' => '192.0.2.10', 'ttl' => 300], ['Idempotency-Key' => (string) Str::uuid()])
+            ->assertStatus(503)->assertHeader('Retry-After')->assertJsonPath('code', 'queue_unavailable');
+        $this->assertSame(0, $domain->dnsRecords()->count(), 'nothing is half saved');
     }
 
     public function test_requests_are_still_limited_and_readiness_names_the_lost_cache(): void
