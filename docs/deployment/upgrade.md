@@ -49,7 +49,9 @@ healthy targets available while changing one host at a time.
 2. **One host at a time:** DNS hosts, combined DNS and edge hosts, edges, the
    usage database host, control (a standby first, then a planned switchover, then
    the old active node), then monitoring. The first changed host acts as the
-   canary: if it fails its health gate, the roll stops.
+   canary: if it fails its health gate, the roll stops. Each PoP
+   [leaves DNS](../operations/fleet-engine.md#pops-leave-dns) before its restart
+   and returns after its health gate, which adds about 6 minutes per PoP.
 
 **By hand,** without Fleet, follow the order in
 [manual Compose upgrade](manual/maintain.md#upgrade): images on every host first,

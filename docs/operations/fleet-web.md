@@ -374,7 +374,7 @@ For the same steps in the command line, see [Upgrade](../deployment/upgrade.md).
 
 **Where:** **Operate → Rollout**.
 
-It shows one form: **Rollout mode** (**One host at a time**, the default, or **In waves**) and the six limits of a rollout in
+It shows one form: **Rollout mode** (**One host at a time**, the default, or **In waves**), **Take a PoP out of DNS before its restart** (**Yes**, the default, or **No**; see [PoPs leave DNS](fleet-engine.md#pops-leave-dns)), and the six limits of a rollout in
 waves. Point at the **?** beside a field, or move into the field, to see its allowed range. The limits are described in [Roll a release out in waves](fleet-waves.md).
 
 <div class="steps">

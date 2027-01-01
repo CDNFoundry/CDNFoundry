@@ -266,6 +266,33 @@ confirmation and then applies the plan. Nodes whose images and configs do not ch
 
 </div>
 
+### PoPs leave DNS during their restart {#pops-leave-dns}
+
+A PoP that restarts refuses connections for about half a minute. So that no visitor meets that, an upgrade takes one PoP
+out of DNS, waits, restarts it, and puts it back. For example, with PoPs in Frankfurt and Singapore: Frankfurt leaves DNS,
+visitors move to Singapore, Frankfurt restarts and passes its health gate, DNS answers with Frankfurt again, and only then
+Singapore starts.
+
+The plan shows two extra steps for each PoP:
+
+- **drain**, after the new bundle passed validation. The control plane stops publishing the PoP, and Fleet waits for the
+  default DNS TTL plus 30 seconds (330 seconds with the default TTL of 300). The PoP keeps serving meanwhile.
+- **undrain**, after the health gate. Fleet waits until DNS publishes the PoP again.
+
+What to expect in special cases:
+
+| Case | What Fleet does |
+| --- | --- |
+| The PoP is the only one that DNS publishes for its pool | It restarts in place, and the log says that visitors can see refused connections |
+| An operator drained the PoP before the upgrade | It stays drained afterwards |
+| The PoP takes part in an anycast pool | Fleet does not move BGP routes. Withdraw the route at your network for the restart |
+| The restart or the gate fails | The host returns to its previous bundle and then to DNS. A host that cannot be restored stays out of DNS, and Fleet does not restart a PoP that would leave the pool empty |
+| DNS does not publish the PoP again in 15 minutes | The host keeps the new release, and the run stops at `undrain`. Run the upgrade again to repeat only that step |
+
+To restart PoPs faster while DNS still publishes them, add `--no-drain` to one upgrade, or set it for all of them with
+`cdnfoundry-fleet configure-rollout --no-drain`. `apply-config` and `rollback` do not drain: a rollback must remove a bad
+release quickly. An update of the upload scanner alone does not drain either, because the PoP keeps answering.
+
 `cdnfoundry-fleet apply-config` does the same for a changed configuration at the same release, and can
 [run it in waves](fleet-waves.md#deploy-a-configuration-change-in-waves).
 `cdnfoundry-fleet rollback [--node N]` returns nodes to the previous bundle. Without `--node` it rolls back the
