@@ -2,7 +2,7 @@
 """The clients and the origins that TLS must keep working with, through a real gateway and a real cell, over IPv4 and IPv6.
 
 Clients: TLS 1.2 with an ECDSA and an RSA certificate, TLS 1.2 without forward secrecy, TLS 1.3 with each classic group, the hybrid
-group, the hybrid group on a link with small packets, and a hello that arrives in pieces (several packets, and several TLS records).
+group, the hybrid group on a link with small packets, every TLS 1.2 suite by itself and which one the edge picks, and a hello that arrives in pieces (several packets, and several TLS records).
 Clients that must be refused: TLS 1.1, and a name without a route.
 
 Origins: every current version, TLS 1.2 only, TLS 1.3 only, TLS 1.2 without forward secrecy, no hybrid support, only P-384 (the origin
@@ -59,6 +59,39 @@ ORIGINS = {
     "resets-large-hello": (8444, None, "502"),
 }
 GROUP_NAMES = {"prime256v1": "P-256", "secp256r1": "P-256", "secp384r1": "P-384", "x25519": "X25519"}
+
+# Every TLS 1.2 suite a visitor may use, by certificate. A change here cuts somebody off or lets somebody in.
+ECDHE = ["AES128-GCM-SHA256", "AES256-GCM-SHA384", "CHACHA20-POLY1305", "AES128-SHA256", "AES256-SHA384", "AES128-SHA", "AES256-SHA", "CAMELLIA128-SHA256", "CAMELLIA256-SHA384"]
+SUITES = {
+    "ecdsa": {f"ECDHE-ECDSA-{suite}" for suite in [*ECDHE, "AES128-CCM", "AES256-CCM", "ARIA128-GCM-SHA256", "ARIA256-GCM-SHA384"]},
+    "rsa": {f"ECDHE-RSA-{suite}" for suite in ECDHE} | {"ECDHE-ARIA128-GCM-SHA256", "ECDHE-ARIA256-GCM-SHA384", "AES128-GCM-SHA256", "AES256-GCM-SHA384", "AES128-CCM", "AES256-CCM",
+        "ARIA128-GCM-SHA256", "ARIA256-GCM-SHA384", "AES128-SHA256", "AES256-SHA256", "AES128-SHA", "AES256-SHA", "CAMELLIA128-SHA256", "CAMELLIA256-SHA256", "CAMELLIA128-SHA", "CAMELLIA256-SHA"},
+}
+# Tries every suite alone, and then offers all accepted ones with the oldest first and with ChaCha20 first.
+SUITE_CLIENT = r"""
+import json, socket, ssl, sys, time
+address = sys.argv[1]
+def context(suites):
+    made = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); made.check_hostname = False; made.verify_mode = ssl.CERT_NONE
+    made.maximum_version = ssl.TLSVersion.TLSv1_2; made.set_ciphers(suites + ":@SECLEVEL=0"); return made
+def chosen(suites, name):
+    for _ in range(40):
+        try:
+            with socket.create_connection((address, 443), 5) as plain, context(suites).wrap_socket(plain, server_hostname=name) as secure: return secure.cipher()[0]
+        except (ssl.SSLError, OSError) as error:
+            if any(word in str(error) for word in ("HANDSHAKE_FAILURE", "NO_CIPHERS")): return None
+            last = error
+            time.sleep(0.5)  # The gateway limits new connections of one address; only the alert is an answer about the suite.
+    raise SystemExit(f"no answer for {suites}: {last}")
+every = [suite["name"] for suite in context("ALL:COMPLEMENTOFALL").get_ciphers() if suite["protocol"] != "TLSv1.3" and not any(kind in suite["name"] for kind in ("PSK", "SRP"))]
+found = {}
+for label in ("rsa", "ecdsa"):
+    name = label + ".compat.test"
+    accepted = [suite for suite in every if chosen(suite, name)]
+    older = accepted[::-1]
+    found[label] = [accepted, chosen(":".join(older), name), chosen(":".join(sorted(older, key=lambda suite: "CHACHA" not in suite)), name)]
+print(json.dumps(found))
+"""
 
 # In front of the working origin: reads the hello and refuses one that does not fit in a packet, the way some old devices do.
 DEVICE = r"""
@@ -276,6 +309,13 @@ def main() -> None:
                         # An error carries the edge's own page, so only its status is compared.
                         work.append((f"origin {name} {family}", answer.strip(),
                                      pool.submit(lambda a, h: (lambda found: found if found.startswith("200") else found[:3])(request("client", a, h)[1]), address, host)))
+                suites = {family: pool.submit(lambda a: json.loads(run("docker", "run", "--rm", "--network", network, PYTHON, "python", "-c", SUITE_CLIENT, a).stdout), address)
+                          for family, address in (("ipv4", listeners[0]), ("ipv6", listeners[1]))}
+                for family, found in suites.items():
+                    for label, (accepted, older_first, chacha_first) in found.result().items():
+                        expect(f"suites {label} {family}", ", ".join(sorted(accepted)), ", ".join(sorted(SUITES[label])))
+                        expect(f"suites {label} older-first {family}", older_first, f"ECDHE-{label.upper()}-AES128-GCM-SHA256")
+                        expect(f"suites {label} chacha-first {family}", chacha_first, f"ECDHE-{label.upper()}-CHACHA20-POLY1305")
                 for case, expected, future in work:
                     expect(case, future.result(), expected)
             hellos = [int(line.split()[1]) for line in run("docker", "logs", names["device"]).stdout.splitlines() if line.startswith("hello")]

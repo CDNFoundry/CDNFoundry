@@ -65,6 +65,21 @@ class TlsVersions(unittest.TestCase):
             expected = name.replace("_WITH", "").replace("AES_128", "AES128").replace("AES_256", "AES256").replace("_", "-").removesuffix("-SHA256" if "CHACHA20" in name else "")
             self.assertIn(expected, suites)
 
+    def test_the_edge_writes_its_order_down_and_ends_with_the_older_suites(self):
+        lists = {}
+        for name in ("edge-runtime", "edge-control"):
+            text = (ROOT / f"docker/nginx/{name}.conf").read_text()
+            lists[name] = re.findall(r"^    (ssl_(?:ciphers|ecdh_curve|prefer_server_ciphers|conf_command) .*;)$", text, re.M)
+        self.assertEqual(lists["edge-runtime"], lists["edge-control"])
+        self.assertEqual(len(lists["edge-runtime"]), 5)
+        suites = re.search(r'"(.+)"', lists["edge-runtime"][0])[1].split(":")
+        self.assertEqual(len(suites), len(set(suites)))
+
+        def rank(suite):
+            return (0 if suite.startswith("ECDHE-") else 1, 0 if re.search("GCM|CHACHA20|CCM", suite) else 1)
+        self.assertEqual([rank(suite) for suite in suites], sorted(rank(suite) for suite in suites))
+        self.assertIn("X25519MLKEM768", lists["edge-runtime"][4])
+
 
 if __name__ == "__main__":
     unittest.main()
