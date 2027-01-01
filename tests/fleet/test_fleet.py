@@ -482,7 +482,27 @@ def test_control_start_restricts_identity_ca_key_for_php_worker(store: FleetStat
     assert "-v" not in stop
     assert stat.S_IMODE((output / "control-1/stop.sh").stat().st_mode) == 0o700
     validate = (output / "control-1/validate.sh").read_text(encoding="utf-8")
-    assert 'test "$(stat -c \'%u:%g\' pki/edge-identity-ca.key)" = "0:82"' in validate
+    check = validate[validate.index("for identity_key in"):]
+    check = "set -eu\n" + check[:check.index("\ndone\n") + 6]
+    pki = tmp_path / "check/pki"
+    pki.mkdir(parents=True)
+    key, following = pki / "edge-identity-ca.key", pki / "edge-identity-next-ca.key"
+
+    def accepted() -> bool:
+        return subprocess.run(["sh", "-c", check], cwd=pki.parent, capture_output=True).returncode == 0
+
+    assert not accepted(), "the key must exist"
+    key.touch(0o600)
+    key.chmod(0o600)
+    assert accepted(), "the next key is there only during a replacement"
+    key.chmod(0o640)
+    assert not accepted(), "mode 640 only as root:82"
+    key.chmod(0o600)
+    following.touch()
+    following.chmod(0o644)
+    assert not accepted(), "the next key follows the same rule"
+    following.chmod(0o600)
+    assert accepted()
 
 
 def test_combined_node_starts_dns_before_edge_registration(store: FleetState, source_repo: Path, tmp_path: Path) -> None:
@@ -733,6 +753,7 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
     commands = {
         "setup",
         "web",
+        "identity-authority",
         "inventory",
         "database",
         "management-networks",
@@ -1631,6 +1652,8 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
                          "${EDGE_PROBE_SOCKET:-/run/probe/probe.sock}",
                          # The pinned scanner, which a component update replaces on its own.
                          "${CDNF_UPLOAD_SCANNER_IMAGE:-clamav/clamav@sha256:918b668d446b43590ab99ed418b987b38dd8785a938a8d6e15f6836961458a83}",
+                         # Set only while the edge identity authority is being replaced.
+                         "${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY:-/dev/null}", "${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE:-}", "${EDGE_IDENTITY_ISSUER:-current}",
                          # Regions a domain can choose; empty hides the choice.
                          "${EDGE_CACHE_TIER_REGIONS:-}",
                          # The dedicated usage database is optional: unset, usage stays on the control database.

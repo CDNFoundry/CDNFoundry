@@ -267,6 +267,10 @@ class Control:
         shared = ("edge_identity_ca_certificate", "edge_identity_ca_private_key", "edge_server_ca_certificate", "edge_proxy_secret", "valkey_password", "replication_password", "ingress_certificate")
         if any((active.get("files") or {}).get(key) != (standby.get("files") or {}).get(key) or (active.get("files") or {}).get(key) in (None, "missing") for key in shared):
             reasons.append("secret_fingerprint_mismatch")
+        # Present only while the identity authority is being replaced, and then on both nodes.
+        following = [(side.get("files") or {}).get("edge_identity_next_ca_private_key", "missing") for side in (active, standby)]
+        if following[0] != following[1] and "secret_fingerprint_mismatch" not in reasons:
+            reasons.append("secret_fingerprint_mismatch")
         if not active.get("application") or active.get("application") != standby.get("application"):
             reasons.append("application_secret_fingerprint_mismatch")
         if int(application.get("edges_missing_addresses", 1)) > 0:

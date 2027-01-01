@@ -54,6 +54,14 @@ class PKI:
         self._ensure_ca("edge-identity-ca", "CDNFoundry Edge Identity CA")
         self._ensure_ca("edge-server-ca", "CDNFoundry Edge Server CA")
 
+    def create_ca(self, stem: str, common_name: str) -> None:
+        self._ensure_ca(stem, common_name)
+
+    def identity_authorities(self) -> bytes:
+        """The certificate of the identity authority, and the next one below it while it is being replaced."""
+        following = self.root / "edge-identity-next-ca.crt"
+        return (self.root / "edge-identity-ca.crt").read_bytes() + (following.read_bytes() if following.exists() else b"")
+
     def _ensure_ca(self, stem: str, common_name: str) -> None:
         key = self.root / f"{stem}.key"
         cert = self.root / f"{stem}.crt"
@@ -298,11 +306,13 @@ class PKI:
             shutil.copy2(key, destination / "node.key")
 
         if str(node.get("role")) in {"control", "application"}:
-            shutil.copy2(self.root / "edge-identity-ca.crt", destination / "edge-identity-ca.crt")
+            (destination / "edge-identity-ca.crt").write_bytes(self.identity_authorities())
             shutil.copy2(self.root / "edge-identity-ca.key", destination / "edge-identity-ca.key")
+            if (self.root / "edge-identity-next-ca.key").exists():
+                shutil.copy2(self.root / "edge-identity-next-ca.key", destination / "edge-identity-next-ca.key")
         elif str(node.get("role")) in {"edge", "dns-edge", "hub"}:
             # The public certificate only: hosts check hub certificates with it, and hubs check agent certificates.
-            shutil.copy2(self.root / "edge-identity-ca.crt", destination / "edge-identity-ca.crt")
+            (destination / "edge-identity-ca.crt").write_bytes(self.identity_authorities())
 
         for path in destination.iterdir():
             path.chmod(0o600 if path.suffix == ".key" else 0o644)

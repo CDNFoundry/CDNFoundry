@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from . import application, clickhouse_cluster, database_cluster, database_recovery, hub_telemetry, monitoring_cluster, octane
-from . import cache_tier, databases, ha, host_network, network, packet_filter, peer_cache, rollout
+from . import cache_tier, databases, ha, host_network, identity_authority, network, packet_filter, peer_cache, rollout
 from .management import drop_from_shared_addresses, keep_nameservers, validate_nameservers, validate_shared_addresses
 from .dns_distribution import DNS_DISTRIBUTION_MODES, READER_SECRETS, normalize as normalize_dns_distribution, validate_state as validate_dns_distribution  # noqa: F401
 from .object_store import EXTERNAL_SECRETS, OBJECT_STORE_MODES, choose_masters, normalize_external, object_store_enabled, validate_state as validate_object_store, kind as object_store_kind  # noqa: F401
@@ -277,6 +277,7 @@ class FleetState:
         network.validate(state)
         packet_filter.validate(features)
         peer_cache.validate(features)
+        identity_authority.validate(features)
 
         names: set[str] = set()
         hostnames: set[str] = set()
@@ -594,6 +595,11 @@ class FleetState:
             clean = monitoring_cluster.normalize(config)
             if clean:
                 candidate["features"][feature] = clean
+            else:
+                candidate["features"].pop(feature, None)
+        elif feature == identity_authority.FEATURE:
+            if config:
+                candidate["features"][feature] = config
             else:
                 candidate["features"].pop(feature, None)
         elif feature == "dns_distribution":

@@ -855,6 +855,8 @@ def _upgrade_fields() -> tuple[Field, ...]:
 
 _SECRETS = tuple(sorted(GLOBAL_SECRET_NAMES | OPTIONAL_GLOBAL_SECRET_NAMES | NODE_SECRET_NAMES))
 
+_LEFT_BEHIND = Field("--leave-behind", "Leave hosts behind that have not followed", "check", hint="They have to be enrolled again.")
+
 RELEASES = (
     command("set-release", "/upgrade", "Set the first release with options", "Adopts a signed manifest for the first install. Deploys nothing.", "set-release",
             Field("--manifest", "Signed release manifest (JSON)", "file", hint="Empty: Fleet builds it for the release your checkout is on.", placeholder="Paste the signed manifest JSON"),
@@ -879,6 +881,13 @@ RELEASES = (
     command("rotate-secret", "/secrets", "Rotate any supported secret", "Makes a new value in the vault. It does not deploy. The PowerDNS database password on the control node has three phases.", "rotate-secret",
             Field("--secret", "Secret", "select", _SECRETS, True), node_field("Only for this node", required=False),
             Field("--phase", "Phase", "select", ("prepare", "commit", "abort"), hint="Only for pdns-db-password."), confirm="ROTATE", button="Rotate"),
+    command("identity-authority-status", "/secrets", "Show the edge identity authority", "Which hosts hold an identity from which authority, and the next step of a replacement.", "identity-authority status", button="Show"),
+    command("identity-authority-start", "/secrets", "Trust a next identity authority", "Step 1 of a replacement. Creates the authority; nothing is issued from it yet. Deploy the changes afterwards.", "identity-authority start", confirm="START", button="Start"),
+    command("identity-authority-issue", "/secrets", "Issue from the next identity authority", "Step 2. Refused until every host trusts both. Hosts renew by themselves after you deploy the changes.", "identity-authority issue",
+            _LEFT_BEHIND, confirm="ISSUE", button="Issue"),
+    command("identity-authority-finish", "/secrets", "Remove the old identity authority", "Step 3. Refused until every host has a new identity. It cannot be undone after you deploy the changes.", "identity-authority finish",
+            _LEFT_BEHIND, confirm="FINISH", button="Finish"),
+    command("identity-authority-back", "/secrets", "Undo the last identity authority step", "Returns to the step before. Deploy the changes afterwards.", "identity-authority back", confirm="BACK", button="Go back"),
     command("dns-names-standby", "/ha", "Records to set before adding a standby", "Lists the DNS names for a planned standby and checks them.", "dns-names",
             Field("--standby-address", "Standby public IPv4", required=True, placeholder="203.0.113.11"), Field("--standby-name", "Standby name", placeholder="control-2"),
             Field("--check", "Ask 1.1.1.1", "check"), button="List"),

@@ -501,6 +501,9 @@ def parser() -> argparse.ArgumentParser:
     ct = sub.add_parser("cache-tier", parents=[command_common], help="the regional cache tier (origin shield), off by default: make an edge host part of the tier of its region (`add`), take it out (`remove`), or show the tier of each region (`status`). `apply-config` deploys the change")
     ct.add_argument("cache_tier_action", choices=["add", "remove", "status"])
     ct.add_argument("node", nargs="?", help="Edge host for `add` and `remove`")
+    ia = sub.add_parser("identity-authority", parents=[command_common], help="replace the authority behind edge identities without enrolling a host again: trust a next one (`start`), issue from it (`issue`), remove the old one (`finish`), undo the last step (`back`), or show who has followed (`status`). `apply-config` deploys each step")
+    ia.add_argument("identity_authority_action", choices=["status", "start", "issue", "back", "finish"])
+    ia.add_argument("--leave-behind", action="store_true", help="Take the step although some hosts have not followed; those have to be enrolled again")
     hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is")
     hn.add_argument("host_network_action", choices=["enable", "disable", "status", "enable-http3", "disable-http3"])
     hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
@@ -1951,6 +1954,14 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         from . import host_network
 
         if args.host_network_action == "status":
+    if args.command == "identity-authority":
+        from . import identity_authority
+
+        if args.identity_authority_action == "status":
+            print(json.dumps(identity_authority.status(engine), indent=2))
+            return EXIT_OK
+        print(json.dumps(identity_authority.change(engine, args.identity_authority_action, args.leave_behind)))
+        return EXIT_OK
             print(json.dumps(host_network.status(engine, args.node), indent=2))
             return EXIT_OK
         if not args.node:
