@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import shlex
+import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -373,3 +376,23 @@ def test_monitoring_members_need_no_entered_address_once_the_network_is_on(store
     assert f"--cluster.advertise-address={member}:9094" in (bundles / "obs-1/generated/monitoring/alertmanager-start.sh").read_text()
     pair = network.reach(state, "obs-eu", "edge-eu")
     assert f"{pair}:9100" in (bundles / "obs-eu/generated/prometheus-node-targets.yml").read_text()
+
+
+def test_a_new_proof_listener_replaces_the_one_an_earlier_attempt_left(tmp_path) -> None:
+    """A tunnel is tried over one IP version and then the other, and one host serves several pairs on the same address and port."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = str(probe.getsockname()[1])
+    host = [sys.executable, str(ROOT / "scripts/cdnfoundry_fleet/network_host.py")]
+    environment = {**os.environ, "CDNF_NETWORK_DIR": str(tmp_path)}
+    listeners = []
+    try:
+        for token in ("left-over", "wanted"):
+            listeners.append(subprocess.Popen([*host, "serve", "127.0.0.1", port, token, "20"], stdout=subprocess.PIPE, text=True, env=environment))
+            assert listeners[-1].stdout.readline() == "listening\n"
+        checked = subprocess.run([*host, "check", "127.0.0.1", "127.0.0.1", port, "wanted", "6"], capture_output=True, text=True, check=False, env=environment)
+        assert checked.returncode == 0, checked.stderr
+        assert listeners[0].wait(5) != 0 and listeners[1].wait(5) == 0
+    finally:
+        for process in listeners:
+            process.kill()

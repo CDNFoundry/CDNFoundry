@@ -42,6 +42,8 @@ single source of truth; `make version-check` enforces it.
 - **Failed nameserver checks of new domains** no longer count against platform health.
 - **An unavailable queue** answers 503 `queue_unavailable` with `Retry-After` instead of 500.
 - **A request line the edge cannot read,** such as `CONNECT`, answers 400 or 405 instead of 500.
+- **Turning on the private network** no longer fails now and then with "does not carry traffic" on hosts that are reached over IPv6 or serve
+  several pairs.
 - **Internet Intelligence** can measure a domain that this CDN serves, on ports 80 and 443.
 - **Quarantine without a serving pool** says what is wrong and changes nothing. It answered 404.
 - **The origin of a proxied wildcard can be tested.** Its manual and scheduled tests were cancelled before an edge ran them.

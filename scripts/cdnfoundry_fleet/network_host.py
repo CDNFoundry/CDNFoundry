@@ -16,8 +16,10 @@ printed, never sent to Fleet, and never put in an argument.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -242,14 +244,36 @@ def status() -> dict:
     return {"configured": True, "up": True, "public_key": public_key(KEY), "peers": peers}
 
 
+def replace_listener(address: str, port: int) -> None:
+    """Stop the listener an earlier attempt left on this address and port: it waits for another token and would answer instead."""
+    record = DIRECTORY / f"listener-{address.replace(':', '_')}-{port}.pid"
+    try:
+        previous = int(record.read_text())
+        command = Path(f"/proc/{previous}/cmdline").read_bytes().split(b"\0")
+        if previous != os.getpid() and b"serve" in command and address.encode() in command and str(port).encode() in command:
+            os.kill(previous, signal.SIGTERM)
+    except (OSError, ValueError):
+        pass
+    DIRECTORY.mkdir(parents=True, exist_ok=True)
+    record.write_text(str(os.getpid()))
+
+
 def serve(address: str, port: int, token: str, seconds: int) -> None:
     family = socket.AF_INET6 if ":" in address else socket.AF_INET
     with socket.socket(family, socket.SOCK_STREAM) as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server.bind((address, port))
+        deadline = time.monotonic() + seconds
+        replace_listener(address, port)
+        while True:
+            try:
+                server.bind((address, port))
+                break
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.1)
         server.listen(4)
         print("listening", flush=True)
-        deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             server.settimeout(max(0.1, deadline - time.monotonic()))
             try:
