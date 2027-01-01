@@ -450,6 +450,9 @@ transforms:
       if status >= 100 && status < 200 { status_class = "1xx" } else if status >= 200 && status < 300 { status_class = "2xx" } else if status >= 300 && status < 400 { status_class = "3xx" } else if status >= 400 && status < 500 { status_class = "4xx" } else if status >= 500 && status < 600 { status_class = "5xx" }
       cache = upcase(to_string(.cache_status) ?? "")
       if !includes(["HIT", "MISS", "BYPASS", "EXPIRED", "STALE", "UPDATING", "REVALIDATED"], cache) { cache = "NONE" }
+      # A raw row is one request and has no count. Of a missing field, to_int makes 0.
+      requests = 1
+      if .event_type == "request_count" { requests = to_int(.requests) ?? 0 }
       seconds = to_float(.request_time_ms) ?? 0.0
       origin_seconds = null
       if .origin_latency_ms != null { origin_seconds = (to_float(.origin_latency_ms) ?? 0.0) / 1000.0 }
@@ -468,7 +471,7 @@ transforms:
         "origin_seconds": origin_seconds,
         "origin_failed": .origin_error != "",
         "counted": to_int(.counted) ?? 0,
-        "requests": to_int(.requests) ?? 1
+        "requests": requests
       }
       # Counters follow the count records of a sampled domain, never its raw rows as well.
       if .kind == "request_count" {
@@ -1005,6 +1008,7 @@ tests:
         conditions:
           - type: vrl
             source: |-
+              assert_eq!(.requests, 1)
               assert_eq!(.bytes_received, 340)
               assert_eq!(.status_class, "5xx")
               assert_eq!(.cache_status, "MISS")
@@ -1047,6 +1051,17 @@ tests:
               assert_eq!(.group, "other")
               assert_eq!(.result, "ok")
     no_outputs_from: [request_count_events, billing_edge_events, security_edge_events, edge_metric_events]
+  - name: count_every_request_of_a_count_record
+    inputs:
+      - insert_at: edge_metric_events
+        type: log
+        log_fields: { event_type: request_count, pop: pop-a, edge_id: edge-1, status: 200, requests: 7, security_class: "", origin_error: "", tls_error: "" }
+    outputs:
+      - extract_from: edge_metric_events
+        conditions:
+          - type: vrl
+            source: |-
+              assert_eq!(.requests, 7)
   - name: count_a_sampled_row_once
     inputs:
       - insert_at: edge_metric_events

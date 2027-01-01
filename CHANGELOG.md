@@ -54,6 +54,8 @@ single source of truth; `make version-check` enforces it.
 - **Failed nameserver checks of new domains** no longer count against platform health.
 - **An unavailable queue** answers 503 `queue_unavailable` with `Retry-After` instead of 500.
 - **A request line the edge cannot read,** such as `CONNECT`, answers 400 or 405 instead of 500.
+- **Request counts in Prometheus were too low since 2.11.0.** Requests of a domain that keeps every row were counted as zero, so request
+  rates, error ratios, and the alerts and objectives built on them missed those domains. Usage and analytics were not affected.
 - **Internet Intelligence** can measure a domain that this CDN serves, on ports 80 and 443.
 - **Quarantine without a serving pool** says what is wrong and changes nothing. It answered 404.
 - **The origin of a proxied wildcard can be tested.** Its manual and scheduled tests were cancelled before an edge ran them.
