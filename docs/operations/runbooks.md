@@ -166,7 +166,7 @@ Never scan or delete a cache volume for a normal full purge.
 
 **Likely causes:** A flood sent log lines faster than the node's log pipeline read them, or the host's receive buffer limit is still the kernel default.
 
-**First action:** On the node, run `sysctl net.core.rmem_max`. It must be 16777216; a Fleet upgrade sets it, and the pipeline reads it when it starts. If it is already set, the pipeline had too little CPU during the flood. Traffic and usage counters are counted in the cells and are not affected. Record the interval: the lost lines cannot be recovered.
+**First action:** On the node, run `sysctl net.core.rmem_max`. It must be 16777216; a Fleet upgrade sets it, and the pipeline reads it when it starts. If it is already set, the pipeline had too little CPU during the flood: it is limited to `VECTOR_CPUS` (1.5 by default), so that it cannot take the CPU that serves visitors. Raise that only on a host with CPU to spare. Traffic and usage counters are counted in the cells and are not affected. Record the interval: the lost lines cannot be recovered.
 
 ## Loki or operational-log collector outage
 
@@ -278,7 +278,7 @@ Every alert links here. To find a runbook from an alert's name, look it up in th
 
 **Likely causes:** The cell's loopback scoring listener is overloaded, restarting or misconfigured, or answered with something that is not a score.
 
-**First action:** Check the cell's CPU and restarts. Traffic is still inspected: each failed request is checked inline with the level's unadjusted rules, so tuning, log-only rules and scoped exclusions do not apply to it until scoring works again. Requests with bodies that cannot be read are refused, not passed.
+**First action:** Check the cell's CPU and restarts. Traffic is still inspected: the cell's inline engine checks each failed request and leaves out the rules the domain turned off, set to log only, or excluded for that address. Requests with bodies that cannot be read are refused, not passed. The second inspection costs CPU, so an overloaded cell gets slower. If its CPU is at the limit, raise `EDGE_CELL_CPUS` or add an edge host: an uncached request costs about three times the CPU with the WAF on. `EDGE_WAF_SCORE_TIMEOUT_MS` (5000 by default) sets how long a request waits for its score; raise it only when the cell has CPU to spare and still answers late.
 
 ## Upload scanner unavailable {#upload-scanner-unavailable}
 
@@ -557,6 +557,21 @@ The Logs explorer also holds one saved template for each class of event (errors,
 
 **First action:** Open the domain's top client networks, ASNs, and paths. Turn on under attack mode for that domain. Volumetric saturation needs the network provider.
 
+## Domain request limit reached {#domain-request-limit}
+
+**Open:** L7 attack and flood.
+
+**Likely causes:** A domain receives more requests each second than one cell may serve for it, so some of its visitors get `429`. The site became busier than its security profile allows, or the domain is under a flood.
+
+**First action:** In the Admin panel open the request logs, filter on the reason `domain_rate_exceeded`, and note the hostname. Then decide which case it is:
+
+- **Real visitors** (many networks, normal paths): open the domain's security settings, choose the **Advanced** profile, and raise **Requests per second for the domain**. If the value you need is above the highest allowed, raise **Requests per second per domain and cell** under Platform settings, Account limits, first.
+- **A flood** (few networks, one path, strange user agents): keep the limit and turn on under attack mode for the domain.
+
+**Example:** A shop on the Standard profile may serve 1,000 requests a second on each cell. During a sale one cell gets 1,400. About 400 visitors' requests a second get `429` until the limit is raised to, for example, 3,000.
+
+**Done when:** `domain_rate_exceeded` no longer appears in the request logs of the domain and the alert clears.
+
 ## Cache abuse detected {#cache-abuse}
 
 **Open:** L7 attack and flood.
@@ -620,6 +635,48 @@ The Logs explorer also holds one saved template for each class of event (errors,
 **Likely causes:** An administrator changed an account protection setting or raised the sign-in limit. The audit entry **Account protection weakened** names the fields.
 
 **First action:** Ask who did it and why. If nobody did, follow [An administrator account was stolen](#stolen-administrator-account).
+
+## Edge identity used from a new address {#edge-identity-new-address}
+
+**Open:** Access and audit.
+
+**Likely causes:** The host changed its address, its provider changed the route, or someone copied its identity files and uses them elsewhere. What a host uses in its first day, the addresses it serves visitors on, and addresses it used in the last 30 days never raise this alert.
+
+**For example:** the edge in Singapore always connects from `203.0.113.10`. Today its identity is also used from `198.51.100.7`.
+
+**First action:** Read the address in the audit entry **Edge identity used from a new address**. If it is not an address of that host, [rotate the edge identity](../deployment/certificates.md#rotate-an-edge-identity): the copied one stops working at once and the host keeps serving.
+
+## Edge identity refused {#edge-identity-refused}
+
+**Open:** Access and audit.
+
+**Likely causes:** A host still uses an identity that was rotated or has expired, a server restored from an old copy is running, or someone tries a stolen identity. `cdnfoundry_edge_identity_refusals_total` counts the requests; `mismatch` means the serial number is right and the certificate is not.
+
+**First action:** Find a host with an old heartbeat under **Infrastructure → Edges** and enroll it again with [Rotate an edge identity](../deployment/certificates.md#rotate-an-edge-identity). If every host is connected, look for the client address in the log of the `edge-control` container and block it in the host firewall.
+
+## Internal certificate expiring {#internal-certificate-expiring}
+
+**Open:** TLS posture.
+
+**Likely causes:** Nobody deployed for a long time, or an installation without Fleet has no reminder. The alert names the certificate: `edge-control` is what edges check when they connect, `server-authority` signs it, and `identity-authority` signs the identities of edges. When one ends, edges keep serving and receive no more changes.
+
+**First action:** For `edge-control`, run `scripts/cdnfoundry-fleet apply-config`: in the last 30 days Fleet issues a new certificate for every host that needs one. Without Fleet, [issue and replace it](../deployment/certificates.md#rotate-a-server-certificate-or-a-ca). For `identity-authority`, follow [Replace the identity authority](identity-authority.md). For `server-authority`, give every host the new authority before you replace the certificate.
+
+## Share of TLS versions changed {#tls-version-share}
+
+**Open:** TLS posture.
+
+**Likely causes:** A network between visitors and one PoP interferes with TLS 1.3, a large client or bot with an old TLS library started or stopped, or the TLS setting of a busy domain changed.
+
+**First action:** Open TLS posture and compare the versions per domain. One domain points to its clients or its settings. Every domain at one PoP points to the network there: test it from outside and, if visitors fail, drain the PoP.
+
+## Administrator signed in without a second step {#admin-sign-in-without-second-step}
+
+**Open:** Access and audit.
+
+**Likely causes:** An administrator has no two-factor sign-in, and the platform does not require it.
+
+**First action:** Turn on **Require two-factor sign-in for administrators**. See [Account protection](../guides/account-protection.md#two-factor-sign-in).
 
 ## Audit chain broken {#audit-chain-broken}
 

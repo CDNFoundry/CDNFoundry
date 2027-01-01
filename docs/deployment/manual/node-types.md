@@ -84,7 +84,7 @@ It is the only layout that uses scripts from the repository, in `deploy/producti
 | `secrets/valkey.conf` | On both: `requirepass` and `masterauth`. On the standby also `replicaof <active private address> 6379` |
 | `compose.override.yml` | Publishes the replication listeners and mounts the files (below) |
 
-`control-2` uses the same secrets as `control-1`: copy `/etc/cdnfoundry` and `.env.prod`. The scripts run `docker compose --env-file .env.prod` without `-f` and look for `pki/` and `secrets/` beside it, so give them the names they expect. Compose then also reads `compose.override.yml`. On both hosts:
+`control-2` uses the same secrets and address lists as `control-1`: copy `/etc/cdnfoundry`, `.env.prod`, and `generated/`. The scripts run `docker compose --env-file .env.prod` without `-f` and look for `pki/` and `secrets/` beside it, so give them the names they expect. Compose then also reads `compose.override.yml`. On both hosts:
 
 ```bash
 cd /opt/cdnfoundry
@@ -333,6 +333,10 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs: [/tmp]
+    mem_limit: 256m
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     healthcheck:
       test: [CMD, pg_isready, -q, -h, 127.0.0.1, -p, "5432", -U, cdnf]
       interval: 5s
@@ -570,7 +574,7 @@ dc --profile tools run --rm migrate                                         # co
 
 Metrics, logs, and request analytics. Neither DNS nor HTTP serving depends on them. Choose where they run:
 
-- **On the control host:** add the `telemetry` profile. The control gateway already serves `telemetry.` on 8444 and `grafana.`.
+- **On the control host:** add the `telemetry` profile. The control gateway already serves `telemetry.` on 8444 and `grafana.`, and it owns ports 80 and 443, so `telemetry-gateway` stays out.
 - **On its own host:** run `telemetry` there. It includes `telemetry-gateway`, which owns 80, 443 and 8444.
 
 | Item | Value |
@@ -582,7 +586,8 @@ Metrics, logs, and request analytics. Neither DNS nor HTTP serving depends on th
 ```bash
 dc --profile telemetry up -d --wait --wait-timeout 300 clickhouse
 dc --profile telemetry --profile tools run --rm clickhouse-migrate
-dc --profile telemetry up -d --wait --wait-timeout 600
+dc --profile telemetry up -d --wait --wait-timeout 600 --scale telemetry-gateway=0 # on the control host
+dc --profile telemetry up -d --wait --wait-timeout 600 # on its own host
 ```
 
 On the control node set `CLICKHOUSE_URL` to `http://clickhouse:8123` (same host) or `https://telemetry.ops.example.com:8444`; edge and DNS hosts always use the second. Edge, DNS, and control hosts that are not the monitoring host also need their addresses in `EDGE_PUBLIC_IPV4_ALLOWLIST` and `LOG_SOURCE_IPV4_ALLOWLIST` on the monitoring host.

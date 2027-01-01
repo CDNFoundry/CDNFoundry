@@ -45,6 +45,9 @@ class Vault:
         self.path = path.resolve()
         self._passphrase = passphrase
         self._key: bytes | None = None
+        # The salt and passphrase the key was derived from. The derivation is slow on purpose, and a page of Fleet web unlocks
+        # the vault several times; this process holds the passphrase for as long as it holds the key.
+        self._derived_from: tuple[bytes, str] | None = None
 
     def exists(self) -> bool:
         return self.path.is_file()
@@ -86,7 +89,9 @@ class Vault:
                 row = conn.execute("SELECT value FROM meta WHERE key='salt'").fetchone()
                 if row is None:
                     raise VaultError("The fleet vault is damaged: no salt")
-                self._key = _derive(self._passphrase, bytes(row[0]))
+                source = (bytes(row[0]), self._passphrase)
+                if self._key is None or self._derived_from != source:
+                    self._key, self._derived_from = _derive(self._passphrase, source[0]), source
                 if self._get(conn, VERIFIER_PATH)[0] != VERIFIER_TEXT:
                     raise VaultError("Wrong passphrase")
         except sqlite3.DatabaseError as exc:

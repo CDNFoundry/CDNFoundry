@@ -163,7 +163,7 @@ choose **Continue the installation**.
 Every long action (install, upgrade, config, check, rollback, backup, secret rotation, and
 reading hardware) opens one action page.
 
-<Screenshot name="fleet-rolling-upgrade" alt="A rolling upgrade on its action page: the steps of each host from prepull to gate, ticked with their times, one step running, the progress bar, and the action log." />
+<Screenshot name="fleet-rolling-upgrade" alt="A rolling upgrade on its action page: the steps of each host from prepull to undrain, ticked with their times, one step running, the progress bar, and the action log." />
 
 - **Tasks.** Every step is listed up front, grouped by host, and ticked as it finishes:
   waiting, running, done, failed, or already done in an earlier run, with the time each
@@ -374,7 +374,7 @@ For the same steps in the command line, see [Upgrade](../deployment/upgrade.md).
 
 **Where:** **Operate → Rollout**.
 
-It shows one form: **Rollout mode** (**One host at a time**, the default, or **In waves**) and the six limits of a rollout in
+It shows one form: **Rollout mode** (**One host at a time**, the default, or **In waves**), **Take a PoP out of DNS before its restart** (**Yes**, the default, or **No**; see [PoPs leave DNS](fleet-engine.md#pops-leave-dns)), and the six limits of a rollout in
 waves. Point at the **?** beside a field, or move into the field, to see its allowed range. The limits are described in [Roll a release out in waves](fleet-waves.md).
 
 <div class="steps">
@@ -487,9 +487,11 @@ is fixed by upgrading to a newer release on [Upgrade](#upgrade).
 **Where:** **Nodes**, **Network**. **Who:** whoever runs Fleet web on the workstation.
 
 The forms stand under headings. The page has forms for the [private network](node-connections.md) (show the plan, set it up, check the
-links, renew keys, undo, turn off), [host network mode](edge-host-network.md) and HTTP/3 on an edge host, the
+links, renew keys, undo, turn off; **Encrypt data between hosts** sets
+[encryption](node-connections.md#encrypt-data-between-hosts) for a plan), [host network mode](edge-host-network.md) and HTTP/3 on an edge host, the
 [packet filter](fleet-engine.md#packet-filter), one [cache per PoP](peer-cache.md), and the
-[regional cache tier](cache-tier.md) (show it, add a host, remove a host). Changes that cut open
+[regional cache tier](cache-tier.md) (show it, add a host, remove a host). **Post-quantum key exchange** shows and changes the
+[key exchange](key-exchange.md) of each direction, for the fleet or one host. Changes that cut open
 connections ask you to type a word.
 
 ## Databases
@@ -636,6 +638,11 @@ Application keys, the backup password, and the database passwords are not in thi
 list. Under **Commands**, **Store a secret you have** and **Rotate any supported secret** run `set-secret` and
 `rotate-secret`. They change the vault only and refuse what the command line refuses; follow the guided
 procedure for the secret you change, then deploy.
+
+The **identity authority** commands replace the authority behind edge, hub, and DNS node identities, one step at a time:
+**Trust a next identity authority**, **Issue from the next identity authority**, and **Remove the old identity authority**.
+**Show the edge identity authority** says which hosts have not followed. Deploy the changes after each step. See
+[Replace the identity authority](identity-authority.md).
 
 ## Inventory
 

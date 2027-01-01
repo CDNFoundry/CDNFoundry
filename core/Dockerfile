@@ -1,6 +1,6 @@
 # Swoole (Apache-2.0) for the optional Octane mode, built from a pinned source archive in its own stage. The extension is
 # copied into the runtime without being enabled: PHP-FPM and every other process of the image never load it.
-FROM php:8.5-fpm-alpine@sha256:98137cc24e27c590d48e555151b15083d0c98a1b162acce91f02cec6c2011d8b AS swoole
+FROM php:8.5-fpm-alpine@sha256:5773ad51c021843cfb14c27c52b65ac090eb246ff49e46431379dee1b4cefe9c AS swoole
 
 RUN apk add --no-cache $PHPIZE_DEPS linux-headers openssl-dev \
     && curl -fsSL -o /tmp/swoole.tgz https://pecl.php.net/get/swoole-6.3.2.tgz \
@@ -9,7 +9,7 @@ RUN apk add --no-cache $PHPIZE_DEPS linux-headers openssl-dev \
     && cd /tmp/swoole && phpize && ./configure --enable-swoole && make -j"$(nproc)" \
     && strip --strip-unneeded modules/swoole.so && cp modules/swoole.so /tmp/swoole.so
 
-FROM php:8.5-fpm-alpine@sha256:98137cc24e27c590d48e555151b15083d0c98a1b162acce91f02cec6c2011d8b AS php-dependencies
+FROM php:8.5-fpm-alpine@sha256:5773ad51c021843cfb14c27c52b65ac090eb246ff49e46431379dee1b4cefe9c AS php-dependencies
 
 RUN apk add --no-cache --upgrade 'curl>=8.22.0-r0' 'libcurl>=8.22.0-r0' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'musl-utils>=1.2.6-r3' 'openssl>=3.5.10-r0' 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' 'libexpat>=2.10.0-r0' 'libxml2>=2.13.9-r5' 'bind-tools>=9.20.29-r0' icu-libs 'libpq>=18.7-r0' 'sqlite-libs>=3.54.1-r2' libzip libmaxminddb nginx supervisor su-exec postgresql-client restic \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev postgresql-dev libzip-dev \
@@ -22,7 +22,7 @@ RUN --mount=type=bind,from=swoole,source=/tmp/swoole.so,target=/tmp/swoole.so \
 
 WORKDIR /app
 
-COPY --from=composer:2@sha256:629d4ef35e75349d452851637d37a40ac33a09d6ac010139020603d79713d9bf /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e /usr/bin/composer /usr/bin/composer
 COPY composer.json composer.lock ./
 RUN --mount=type=cache,target=/tmp/composer-cache \
     set -eu; \
@@ -35,7 +35,7 @@ RUN --mount=type=cache,target=/tmp/composer-cache \
         sleep $((attempt * 5)); \
     done
 
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS frontend-assets
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend-assets
 
 WORKDIR /app
 

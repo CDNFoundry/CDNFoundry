@@ -174,6 +174,8 @@ def apply_compose(state: dict[str, Any], node: dict[str, Any], compose: dict[str
         service = services[name]
         service.setdefault("environment", {}).update(shared)
         service["volumes"] = [*service.get("volumes", []), *mounts]
+        # The socket directory is now a volume, shared with the backup tool; one path cannot be both.
+        service["tmpfs"] = [path for path in service.get("tmpfs", []) if path != "/var/run/postgresql"]
         service["networks"] = sorted({*service.get("networks", []), "egress"})
         if name == "control-db":
             # The same PostgreSQL image with pgBackRest added; the data directory is used as it is.

@@ -60,8 +60,9 @@ PostgreSQL by the reconcilers that already recover after a Valkey restart.
 ## Requirements
 
 - **A private path between the two control nodes.** PostgreSQL and Valkey replication
-  use it. With the [private network](node-connections.md) on, Fleet uses a private
-  network when one works and otherwise installs a WireGuard tunnel. With it off, you
+  use it. With the [private network](node-connections.md) on, Fleet installs a
+  WireGuard tunnel, or uses a private network that works when
+  [encryption between hosts](node-connections.md#encrypt-data-between-hosts) is off. With the feature off, you
   provide the private network or VPN. Fleet refuses a replication address that is not
   private. Never replicate across the public internet.
 - **Two fixed public addresses**, one per node. CDNFoundry does not use a floating or

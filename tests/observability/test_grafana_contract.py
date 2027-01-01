@@ -462,8 +462,10 @@ class GrafanaContractTest(unittest.TestCase):
         compose = (ROOT / "compose.prod.yml").read_text()
         # A security patch may move Grafana within its 12.4 tag line, so pin the line, not the patch version.
         self.assertRegex(compose, r"grafana/grafana:12\.4\.\d+@sha256:[0-9a-f]{64}")
-        self.assertIn("versions/4.21.3/download", compose)
-        self.assertIn("53c0602214e7ca1af1733962779293587386b0b9a8c544ecead80b819e5f560b", compose)
+        self.assertIn("./docker/grafana/install-clickhouse-plugin.sh:/install.sh:ro", compose)
+        installer = (ROOT / "docker/grafana/install-clickhouse-plugin.sh").read_text()
+        self.assertIn("VERSION=4.21.3\n", installer)
+        self.assertIn("SHA256=53c0602214e7ca1af1733962779293587386b0b9a8c544ecead80b819e5f560b\n", installer)
         self.assertNotIn("docker/grafana/Dockerfile", compose)
 
     def test_clean_ci_migrates_before_grafana_database_provisioning(self) -> None:

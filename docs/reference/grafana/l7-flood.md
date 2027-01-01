@@ -35,7 +35,7 @@ Finds request floods: each domain's current request rate against its own baselin
 
 <Screenshot name="grafana-l7-flood" alt="The L7 attack and flood dashboard in Grafana, top of the page, with its filters and time range." caption="The top of L7 attack and flood: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
 
-**Alerts that open this dashboard:** `CacheAbuseDetectedSpike`, `RequestFloodOnEdge`. See the [alert reference](../alerts.md).
+**Alerts that open this dashboard:** `CacheAbuseDetectedSpike`, `DomainRequestLimitReached`, `RequestFloodOnEdge`. See the [alert reference](../alerts.md).
 
 ## Variables
 

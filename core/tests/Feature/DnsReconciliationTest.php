@@ -17,6 +17,7 @@ use App\Support\PowerDnsClient;
 use App\Support\PowerDnsZone;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -46,6 +47,27 @@ class DnsReconciliationTest extends TestCase
         Queue::assertPushed(ReconcileAllDnsZones::class);
         (new ReconcileAllDnsZones($response->json('operation_id')))->handle();
         Queue::assertPushed(ReconcileDnsZoneBatch::class, fn ($job): bool => in_array($domain->id, $job->domainIds, true));
+    }
+
+    public function test_a_write_that_times_out_is_not_sent_twice_and_gets_time_for_its_size(): void
+    {
+        $cluster = DnsCluster::query()->create($this->clusterData());
+        $writes = 0;
+        Http::fake(function (Request $request) use (&$writes) {
+            if ($request->method() === 'GET') {
+                return Http::response(['kind' => 'Master', 'catalog' => PowerDnsClient::CATALOG_ZONE, 'soa_edit_api' => PowerDnsClient::SOA_EDIT, 'rrsets' => []]);
+            }
+            $writes++;
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        });
+        try {
+            app(PowerDnsClient::class)->activate($cluster, 'large.test', [['name' => 'www.large.test.', 'type' => 'A', 'ttl' => 60, 'records' => [['content' => '192.0.2.1', 'disabled' => false]]]], []);
+            $this->fail('The write did not finish.');
+        } catch (ConnectionException) {
+            // PowerDNS may still be writing: a second copy of the same write would leave records twice in the zone.
+            $this->assertSame(1, $writes);
+        }
+        $this->assertSame([10, 50, 90], array_map(PowerDnsClient::writeSeconds(...), [1, 4000, 10000]));
     }
 
     public function test_reconciliation_renders_and_activates_latest_zone_deterministically(): void

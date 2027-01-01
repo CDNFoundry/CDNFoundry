@@ -1,6 +1,6 @@
 ---
 title: Domain tabs
-description: The tabs of a domain page in the domain panel. DNS records, Firewall, Rules, Security events, Scripts and connections, History, Log push, and WAF exclusions.
+description: The tabs of a domain page in the domain panel. DNS records, Firewall, Rules, Security events, Scripts, History, Log push, and WAF exclusions.
 pageClass: cdnf-wide
 ---
 
@@ -10,6 +10,8 @@ pageClass: cdnf-wide
 **Who:** every user assigned to the domain, and administrators.
 
 For example, to block a path you use **Firewall**, and to send `/old-page` to `/new-page` you use **Rules**.
+
+The tabs that do not fit your screen are in the **More** menu at the end of the row.
 
 Each tab has its own address, so you can bookmark or share it:
 `/app/domains/<number>?relation=<key>`. The keys are listed with each tab.
@@ -22,7 +24,7 @@ shown.
 | [Firewall](#firewall) | `firewall` | Verified domains | Firewall rules and named IP lists |
 | [Rules](#rules) | `rules` | Verified domains | Redirects, URL rewrites, header rules, cache rules |
 | [Security events](#security-events) | `events` | Verified domains | Requests the protections acted on |
-| [Scripts and connections](#scripts-and-connections) | `scripts` | Once client-side security is set up | Resources browsers report loading |
+| [Scripts](#scripts) | `scripts` | Once client-side security is set up | Resources browsers report loading |
 | [History](#history) | `history` | Always | Every change to the domain, by whom |
 | [Log push](#log-push) | `log-push` | When the platform allows log push, or the domain already has a destination | Destinations for this domain's logs |
 | [WAF exclusions](#waf-exclusions) | `exclusions` | Only while old exclusions remain | Exclusions saved before they were retired |
@@ -47,6 +49,17 @@ value, and choose **Create**. Set **Mode** to *Proxied* on an A, AAAA, or CNAME
 record and give the **Origin server**, or to *Geo-DNS* to answer by location.
 Both modes are offered only once the nameservers are verified.
 
+**Save a proxied HTTPS origin:** **Verify origin TLS** is on for a new origin. After **Create**, the form says
+*Testing the certificate of your server from an edge* and saves by itself when the test passes. If the certificate
+has a problem, the form stays open and names it under the switch. What each message means:
+[Verify the origin certificate](../../guides/proxy-and-origins.md#verify-the-origin-certificate).
+
+**Key exchange** of an HTTPS origin stays on **Automatic** for almost every server. What it does and when to choose
+**Classic only**: [Key exchange of an origin](../../guides/proxy-and-origins.md#origin-key-exchange).
+
+**Find origins that are not verified:** open the filter above the list and choose **Origin certificate not
+verified**. The number beside it counts the records whose origin or backup uses HTTPS without verification.
+
 **Add a wildcard record:** when an administrator has turned wildcard records on,
 give the name `*`, or `*.shop` for the names below `shop`. It answers every such
 name that has no record of its own, and its **Mode** is *DNS only*, *Geo-DNS*, or
@@ -61,7 +74,8 @@ keeps answering and can be deleted. Rules:
 
 Each row's menu holds **Test origin**, **Test backup**, **Origin health**,
 **Preview** (for Geo-DNS answers), and **Delete**. **Origin health** also shows
-how long a failing origin has been down, and its recent down times. See
+how long a failing origin has been down, its recent down times, and, after a test
+of an HTTPS origin, whether its **Certificate** passes verification. See
 [How long an origin has been down](../../guides/proxy-and-origins.md#how-long-an-origin-has-been-down).
 
 After you save, the **Latest change** card on the Overview counts DNS targets
@@ -88,7 +102,9 @@ domain still has a pool.
 | **Changed** | When the pool was last saved |
 
 1. Choose **Add pool**, give a **Name**, and add the origins.
-2. Optionally set **Steering** and **Health check**, then **Add pool**.
+2. Optionally set **Steering** and **Health check**, then **Add pool**. **Verify the
+   certificate** is on for a new origin, and the certificates are tested before the
+   pool is saved, as for a record.
 3. On **DNS records**, open a proxied record's menu, choose **Load balancing**,
    and choose the **Default pool**. **Load balancing** shows on a proxied record
    when the domain has a pool, or while the record still uses one.
@@ -148,7 +164,7 @@ Events come from the analytics store. If it is unavailable, the tab says so and
 the rest of the page keeps working. Procedure:
 [Security events](../../guides/security.md#security-events).
 
-## Scripts and connections
+## Scripts
 
 Shown once you set up **Client-side** on the **Protection** card. It lists the
 scripts and connections your visitors' browsers report, marks the ones seen for

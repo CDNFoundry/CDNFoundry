@@ -7,6 +7,90 @@ single source of truth; `make version-check` enforces it.
 
 ## [Unreleased]
 
+## [2.15.0] - 2027-01-01
+
+### Added
+
+- **PoPs leave DNS during an upgrade.** Fleet takes each PoP out of DNS before it restarts it and puts it back after its health
+  check, so visitors no longer meet a PoP that refuses connections. It adds about 6 minutes per PoP; `--no-drain` skips it. See
+  [PoPs leave DNS](docs/operations/fleet-engine.md#pops-leave-dns).
+- **The request limit of a whole domain is a visible setting.** An administrator can see and raise it, a new alert tells when a domain
+  reaches it, and its refusals have their own reason. See [Limits](docs/reference/limits.md).
+- **Filters for the operations list.** `GET /api/admin/operations` takes `status` and `type`.
+- **See what TLS negotiates.** The TLS posture dashboard shows which TLS version and key exchange visitors use, per domain and per edge,
+  and how connections to origins end. A request's details show its key exchange. See [TLS posture](docs/reference/grafana/tls-posture.md).
+- **Encrypt data between hosts.** `network apply --encrypt on` sends database, cache, queue, and application traffic between hosts through the
+  WireGuard tunnel, also where a private path exists. A private network that is set up for the first time starts with it on; a running
+  one keeps its paths until you choose. The topology review names pairs that are not encrypted. See
+  [Encrypt data between hosts](docs/operations/node-connections.md#encrypt-data-between-hosts).
+- **Replace the edge identity authority.** `identity-authority` in Fleet replaces the authority that signs edge, hub, and DNS node identities
+  in three steps, without enrolling a host again. It waits for every host, names the ones that are behind, and can go back until the last
+  step. See [Replace the identity authority](docs/operations/identity-authority.md).
+- **The post-quantum key exchange is optional in every direction.** Edges, hubs, the control plane, and the panels offer it beside the classic
+  one, and every connection falls back by itself. `key-exchange` in Fleet turns it off for visitors, origins, internal connections, or the
+  panels, for the fleet or one host. See [Post-quantum key exchange](docs/operations/key-exchange.md).
+- **Old origins keep working with the longer first message.** An origin that fails because of the post-quantum key exchange is asked again
+  with the classic one, remembered for an hour, and named in its test result. Each origin also has a **Key exchange** setting. See
+  [Key exchange of an origin](docs/guides/proxy-and-origins.md#origin-key-exchange).
+- **Guided HSTS.** A domain can tell browsers to use only HTTPS: first for five minutes, then a week, then a year. It asks for working
+  certificates first, can be turned off again, and is off for every existing domain. See [HSTS](docs/guides/tls.md#hsts).
+- **Alerts for misused identities and certificates.** Five new alerts: an edge identity used from a new address, a refused identity, an
+  internal certificate that ends within 30 days, a change in the share of TLS versions, and an administrator who signs in without a second
+  step. They start on trial: shown in Grafana, sent to nobody. See [New alerts run on trial first](docs/operations/grafana.md#trial-alerts).
+
+### Changed
+
+- **Fleet web answers about four times faster.** It no longer derives the vault key again for every read of a page.
+- **Every production service has a process limit and a read-only root filesystem.** The web server runs without root, and a check in CI
+  refuses a service without these limits. See [Container filesystems](docs/reference/services-and-ports.md#container-filesystems).
+- **CI checks the publisher's signature of each upstream image that has one,** and lists the images that have none. See
+  [Signatures of upstream images](docs/operations/software-supply-chain.md#upstream-signatures).
+- **Fleet renews the certificate of each host.** It was valid for 825 days and nothing replaced it, so a fleet of that age could no longer
+  be deployed. The first deploy, upgrade, or `apply-config` in its last 30 days now issues a new one.
+- **The artifact signing key must be a key of its own.** A new production installation stops at its first migration when the key is missing
+  or equals `APP_KEY`. An installation whose edges already trust a shared key keeps working and sees a warning with the way out. See
+  [Leave a key shared with `APP_KEY`](docs/operations/signing-key-rotation.md#shared-key).
+- **New origins in the panel verify the certificate.** The form tests it from an edge before it saves and explains an expired, wrong or
+  untrusted certificate. Saved origins keep their setting, and the DNS records list has a filter for the ones that are not verified. The
+  API keeps its default and adds a notice. See [Verify the origin certificate](docs/guides/proxy-and-origins.md#verify-the-origin-certificate).
+- **The edge picks the better TLS suite.** The order of suites and key exchange groups is now written in the configuration. A visitor that
+  offers an older suite first gets one with forward secrecy when it knows one. No visitor is cut off. See
+  [Which visitors can connect](docs/guides/tls.md#which-visitors-can-connect).
+- **The first certificate is ordered at once.** The random delay applies only while five or more orders wait to start.
+- **A flood costs less CPU for logs.** The log pipeline has a CPU limit (`VECTOR_CPUS`), and each edge worker writes at most 50 rows a
+  second for requests over a limit. Totals stay exact. See [Which requests are kept](docs/guides/logs.md#which-requests-are-kept).
+- **WAF scoring waits longer on a busy edge,** 5 seconds instead of 2 (`EDGE_WAF_SCORE_TIMEOUT_MS`). When scoring fails, the request is
+  still checked with the rules the domain turned off left out.
+- **Newer third-party images, each pinned by digest.** PostgreSQL 18.7, ClickHouse 26.8.83 (long-term support), Prometheus 3.13.7
+  (long-term support), Valkey 9.1.5, nginx 1.31.11, etcd 3.6.18, Alertmanager 0.35.1, the Prometheus exporters and the Docker socket
+  proxy. No major version changed. See [From 2.12.0 to 2.15.0](docs/deployment/upgrade.md#from-2-12-0).
+- **The production Compose file is easier to read.** Long inline scripts are files of their own under `docker/` now.
+
+### Fixed
+
+- **The daily security check missed fixes.** It read only the first 1,000 tags of an image and skipped tags that start with `v`, so it
+  reported findings as unfixable although a fixed image existed, and prepared no patch. See
+  [Security patches](docs/operations/security-patches.md).
+- **Turning on the private network** no longer fails now and then with "does not carry traffic" on hosts that are reached over IPv6 or serve
+  several pairs.
+- **Links between edge hosts and to a regional hub** accept TLS 1.2 with forward secrecy when the network between them does not let TLS 1.3
+  through. TLS 1.3 stays the first choice, and both ends still prove their identity.
+- **Requests from many new addresses** no longer slow an edge down while it makes room in its counters.
+- **A form sent to an upload address set to "Body is the file"** is opened and every part is scanned, so a form no longer hides a file.
+- **Forged visitor address headers** no longer reach the origin.
+- **Failed nameserver checks of new domains** no longer count against platform health.
+- **An unavailable queue** answers 503 `queue_unavailable` with `Retry-After` instead of 500.
+- **A request line the edge cannot read,** such as `CONNECT`, answers 400 or 405 instead of 500.
+- **Request counts in Prometheus were too low since 2.11.0.** Requests of a domain that keeps every row were counted as zero, so request
+  rates, error ratios, and the alerts and objectives built on them missed those domains. Usage and analytics were not affected.
+- **A second control host of a manual installation can take over DNS.** The switch scripts made the PowerDNS configuration unreadable for
+  PowerDNS, so `pdns-primary` did not start there. Fleet installations were not affected.
+- **Internet Intelligence** can measure a domain that this CDN serves, on ports 80 and 443.
+- **Quarantine without a serving pool** says what is wrong and changes nothing. It answered 404.
+- **The origin of a proxied wildcard can be tested.** Its manual and scheduled tests were cancelled before an edge ran them.
+- **Changing an origin pool through the API without `verify_tls`** keeps the stored value. It turned verification off.
+- **The first publication of a large DNS zone** no longer stores records twice when PowerDNS answers slowly.
+
 ## [2.12.0] - 2026-12-31
 
 ### Added

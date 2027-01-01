@@ -18,6 +18,7 @@ use App\Support\SafeUploadData;
 use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
 use App\Support\SecurityRuleData;
+use App\Support\StrictTransport;
 use App\Support\ThreatLists\ListedNetworks;
 use App\Support\VirtualPatches;
 
@@ -252,10 +253,11 @@ class DomainDetailSections
             self::row('State', $domain->effectiveSecurityState(), 'badge'),
             self::row('Profile', ($domain->security_settings ?? SecurityConfig::defaults())['profile'], 'badge', action: self::action('securitySettings', 'Edit')),
             self::row('Limits', [
-                "{$limits['requests_per_second']} req/s",
-                "{$limits['connections_per_client']} per client",
-                "{$limits['connections_per_domain']} per domain",
-                "{$limits['origin_max_connections']} to origin",
+                "{$limits['requests_per_second']} req/s per client",
+                number_format((int) $limits['domain_requests_per_second']).' req/s per cell',
+                "{$limits['connections_per_client']} connections per client",
+                "{$limits['connections_per_domain']} connections per cell",
+                "{$limits['origin_max_connections']} connections to origin",
                 self::bytes((int) $limits['maximum_request_body_size']).' body',
             ], 'chips'),
             self::row('Firewall (WAF)', match ($domain->waf_profile) {
@@ -372,6 +374,7 @@ class DomainDetailSections
             ($settings['enabled'] ?? true) ? 'Enabled' : 'Disabled',
             $versions !== '' ? $versions : 'No HTTP versions selected',
             ($settings['redirect_https'] ?? false) ? 'HTTPS redirect on' : 'HTTPS redirect off',
+            ...(StrictTransport::step($settings) !== 'off' ? ['HSTS '.StrictTransport::STEPS[StrictTransport::step($settings)].(($settings['hsts_subdomains'] ?? false) ? ' with subdomains' : '')] : []),
             (int) ($settings['retry_count'] ?? 0).' origin retries',
             is_array($settings['maintenance'] ?? null) ? 'Maintenance on' : 'Maintenance off',
             ...(($settings['page_language'] ?? null) === 'country' ? ['Error pages in the language of the visitor\'s country'] : []),

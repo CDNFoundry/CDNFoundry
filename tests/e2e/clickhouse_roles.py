@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = "clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720"
+IMAGE = "clickhouse/clickhouse-server:26.8.83.3-alpine@sha256:d9e1f5e6bbf0d80d27a4a34387f446b822125645605b94d8f48c7dda29731be0"
 NAME = f"cdnf-clickhouse-roles-{uuid.uuid4().hex[:8]}"
 PASSWORDS = {"cdnf": "roles-admin", "cdnf_ingest": "roles-ingest", "cdnf_reader": "roles-reader", "cdnf_zones": "roles-zones"}
 

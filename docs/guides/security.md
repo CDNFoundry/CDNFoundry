@@ -285,7 +285,7 @@ Vector into ClickHouse with the request log.
 A scheduled sync (`cdnf:client-security:sync-scripts`, every minute) records each
 page and origin once with the day it was first seen. The first window is the
 baseline. After it, a new script or connection is marked **New**, listed in the
-domain's **Scripts and connections** tab, and sent as one `client_script.new`
+domain's **Scripts** tab, and sent as one `client_script.new`
 notification per run (see [notifications](notifications.md)). **Acknowledge**
 records that you reviewed an entry, and **Acknowledge all new** does so for all of
 them. It changes only the list. It does not say that a script is safe, it allows
@@ -1114,8 +1114,18 @@ connections, TLS handshakes, body and header size, timeouts, keepalive, request
 duration, origin concurrency and retries, cache key length, and cache admission.
 
 - `standard`, `protected`, and `quarantine` are fixed platform ceilings.
-- `manual` accepts values up to the standard ceiling. It cannot exceed platform
+- `manual` (**Advanced** in the panel) accepts values up to the standard ceiling. It cannot exceed platform
   capacity policy.
+
+**A busy site needs its own request limit.** Each profile also limits the requests one cell serves for the whole domain
+in a second, all visitors together: 1,000 under `standard`. Visitors above it get `429` with the reason
+`domain_rate_exceeded`. For example, a news site expects 3,000 requests a second on a cell:
+
+1. An administrator sets **Requests per second per domain and cell** to 5,000 under **Platform settings**, **Account
+   limits**. This only allows a higher value.
+2. On the domain, choose **Security profile and limits**, select **Advanced**, and set **Requests per second for the
+   domain** to 4,000.
+3. It took effect when `domain_rate_exceeded` no longer appears in the domain's request logs at busy times.
 
 Choose **Security profile and limits** on the domain, or use
 `PATCH /api/domains/{domain}/security`. The exact ceilings are in
@@ -1180,7 +1190,10 @@ state shows in the API as `automatic_state`, `configured_state`, and the stricte
 `state`.
 
 Quarantine uses the normal placement protocol: CDNFoundry delivers the domain to
-the quarantine pool, publishes its addresses, then drains the shared source.
+the quarantine pool, publishes its addresses, then drains the shared source. It
+needs an enabled quarantine pool that is not withdrawn. Without one nothing
+changes: the panel shows **Nothing was changed** with the reason, and the API
+answers `409`. **Return to normal** needs a shared pool in the same way.
 
 ## Incident controls
 

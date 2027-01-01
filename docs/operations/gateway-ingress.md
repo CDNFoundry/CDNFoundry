@@ -121,7 +121,8 @@ other peer is ignored and that peer keeps its own address. With the variable
 empty, no peer is trusted. The client address then reaches the origin in
 `X-Forwarded-For` and `Forwarded` (IPv6 quoted and bracketed), set only by the
 cell from that address. A client-supplied `X-Forwarded-For`, `Forwarded`, or
-internal `X-CDN-Client-Address` header never reaches the origin. A domain that
+internal `X-CDN-Client-Address` header never reaches the origin, and neither do
+[other names for the same address](../guides/proxy-and-origins.md#visitor-address) such as `X-Real-IP`. A domain that
 sits behind its own trusted proxies lists them as `trusted_proxy_cidrs`; only
 then is `X-Forwarded-For` read, from the right, stopping at the first address
 that is not a trusted proxy. The gateway forwards every byte it buffered after

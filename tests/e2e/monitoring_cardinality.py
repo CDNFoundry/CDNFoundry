@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from cdnfoundry_fleet import monitoring_cluster as cluster  # noqa: E402
 
-IMAGE = "prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7"
+IMAGE = "prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9"
 PYTHON = "python:3.13-alpine"
 RUN = f"cdnf-card-{uuid.uuid4().hex[:8]}"
 REGIONS, HOSTS_PER_REGION = ("eu", "ap", "us"), 110

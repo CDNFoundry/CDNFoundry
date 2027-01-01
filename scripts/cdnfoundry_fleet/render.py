@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import cache_tier, databases, ha, host_network, management as mg, packet_filter, peer_cache
+from . import cache_tier, databases, ha, host_network, identity_authority, key_exchange, management as mg, packet_filter, peer_cache
 from .actions import ORIGIN_PROBE_ACTIVATION
 from .certs import PKI
 from .common import RenderError, atomic_write, quote_env, sync_tree, sync_directory, exchange_directories
@@ -195,6 +195,7 @@ class Renderer:
         clickhouse_render.apply_compose(state, node, base, filtered, monitoring_host=telemetry_host)
         peer_cells = peer_cache.apply_compose(state, node, filtered)
         tier_cells = cache_tier.apply_compose(state, node, filtered)
+        key_exchange.apply_compose(state, node, filtered)
         prune_top_level(filtered)
         member = bool(monitoring_cluster.duties(state, node["name"]))
         env = self._environment(state, node, required_env(filtered), monitoring_host=monitoring_host or watcher or member)
@@ -224,6 +225,7 @@ class Renderer:
             clickhouse_render.prometheus_config(state, tmp, telemetry_host, node["name"])
             peer_cache.write_files(state, node, tmp, peer_cells, self.pki)
             cache_tier.write_files(state, node, tmp, tier_cells, self.pki)
+            key_exchange.write_files(state, node, filtered["services"], tmp)
             self._write_database_cluster(state, node, filtered["services"], tmp)
             for filename, (text, mode) in self._own_tls_files(state, filtered.get("services", {})).items():
                 atomic_write(tmp / "tls" / filename, text, mode)
@@ -351,7 +353,7 @@ class Renderer:
                     pdns_env.pop(setting, None)
                 # Supplementary group matches the activated secret file. Keep the
                 # image's non-root service user without exposing credentials to all users.
-                services[service].setdefault("group_add", []).append("82")
+                services[service]["group_add"] = sorted({*services[service].get("group_add", []), "82"})
         ha.apply_compose(state, node, services)
         if node["role"] == "usage":
             self._apply_usage_database(state, node, services)
@@ -714,6 +716,9 @@ class Renderer:
                 if key not in explicit_env:
                     values[key] = value
                     derived_env.add(key)
+        if node["role"] in {"control", application.ROLE}:
+            values.update(identity_authority.environment(state))
+            derived_env.update(identity_authority.environment(state))
         if node["role"] == "control" and cache_tier.regions(state) and "EDGE_CACHE_TIER_REGIONS" not in explicit_env:
             # The panel offers these regions to a domain that pins the tier near its origin.
             values["EDGE_CACHE_TIER_REGIONS"] = cache_tier.environment(state)
@@ -1625,17 +1630,14 @@ case "$pdns_mode" in
 esac
 """
         if node["role"] in {"control", application.ROLE}:
-            identity_key_validation = """identity_key_mode="$(stat -c '%a' pki/edge-identity-ca.key)"
-case "$identity_key_mode" in
-    600) ;;
-    640)
-        test "$(stat -c '%u:%g' pki/edge-identity-ca.key)" = "0:82"
-        ;;
-    *)
-        echo "pki/edge-identity-ca.key must be transfer-safe mode 600 or activated as root:82 mode 640." >&2
-        exit 1
-        ;;
-esac
+            identity_key_validation = """for identity_key in pki/edge-identity-ca.key pki/edge-identity-next-ca.key; do
+    [ -e "$identity_key" ] || [ "$identity_key" = pki/edge-identity-ca.key ] || continue
+    case "$(stat -c '%a' "$identity_key")" in
+        600) ;;
+        640) test "$(stat -c '%u:%g' "$identity_key")" = "0:82" ;;
+        *) echo "$identity_key must be transfer-safe mode 600 or activated as root:82 mode 640." >&2; exit 1 ;;
+    esac
+done
 """
         caddy_validation = ""
         metrics_validation = ""
@@ -1811,6 +1813,10 @@ chmod 0640 docker/pdns/pdns.conf
 fi
 chown 0:82 pki/edge-identity-ca.key docker/pdns/primary.conf
 chmod 0640 pki/edge-identity-ca.key docker/pdns/primary.conf
+if [ -e pki/edge-identity-next-ca.key ]; then
+    chown 0:82 pki/edge-identity-next-ca.key
+    chmod 0640 pki/edge-identity-next-ca.key
+fi
 """
         if node["role"] == application.ROLE:
             key_permissions = """if [ "$(id -u)" != "0" ]; then
@@ -1819,6 +1825,10 @@ chmod 0640 pki/edge-identity-ca.key docker/pdns/primary.conf
 fi
 chown 0:82 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-secret.conf
 chmod 0640 pki/edge-identity-ca.key secrets/metrics-token secrets/edge-proxy-secret.conf
+if [ -e pki/edge-identity-next-ca.key ]; then
+    chown 0:82 pki/edge-identity-next-ca.key
+    chmod 0640 pki/edge-identity-next-ca.key
+fi
 """
             if state['features']['backups']['mode'] != 'disabled':
                 key_permissions += """chown 0:82 secrets/restic-password

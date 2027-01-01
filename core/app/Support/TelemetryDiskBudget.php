@@ -36,7 +36,7 @@ final class TelemetryDiskBudget
     public const TIERS = [
         'raw' => ['edge_events', 'dns_events', 'refused_hourly', 'edge_traffic_1m', 'edge_volume_1m', 'dns_traffic_1m'],
         'hourly' => ['edge_hourly', 'security_hourly', 'rule_matches_hourly', 'challenge_hourly', 'dns_hourly', 'dns_top_names', 'edge_traffic_hourly',
-            'edge_usage_5m', 'edge_usage_hourly', 'edge_compression_hourly', 'edge_latency_hourly', 'edge_volume_hourly', 'tls_failures_hourly'],
+            'edge_usage_5m', 'edge_usage_hourly', 'edge_compression_hourly', 'edge_latency_hourly', 'edge_volume_hourly', 'tls_failures_hourly', 'edge_tls_hourly'],
         'daily' => ['edge_daily', 'dns_daily', 'edge_traffic_daily', 'edge_latency_daily'],
     ];
 

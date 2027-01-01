@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectAccessible, settle, signIn, userPassword } from './helpers';
+import { expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
 // Rules inside Firewall: the list, rule sheet, example placeholders and tooltips.
 
@@ -9,7 +9,7 @@ async function openRules(page: Page): Promise<void> {
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }).click();
+    await openTab(page.getByRole('tab', { name: /^Firewall(?: [0-9][0-9,]*)?$/ }));
     await settle(page);
 }
 

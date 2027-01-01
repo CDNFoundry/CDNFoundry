@@ -296,6 +296,20 @@ class ControlPlaneGauges
         $lines[] = '# HELP cdnfoundry_admin_logins_new_network_recent Administrator sign-ins in the last 15 minutes from a network that administrator had not used in the previous 30 days.';
         $lines[] = '# TYPE cdnfoundry_admin_logins_new_network_recent gauge';
         $lines[] = 'cdnfoundry_admin_logins_new_network_recent '.$this->newNetworkAdminLogins();
+        $lines[] = '# HELP cdnfoundry_admin_logins_without_second_step_recent Administrator sign-ins in the last 15 minutes to an account that has no second sign-in step.';
+        $lines[] = '# TYPE cdnfoundry_admin_logins_without_second_step_recent gauge';
+        $lines[] = 'cdnfoundry_admin_logins_without_second_step_recent '.AuditLog::query()->where('action', 'auth.login')->where('created_at', '>=', now()->subMinutes(15))
+            ->where('metadata->second_step', false)->whereHas('actor', fn ($query) => $query->where('type', UserType::Admin))->count();
+        $lines[] = '# HELP cdnfoundry_edge_identity_new_address_recent Hosts whose identity was used in the last hour from an address that host never had before.';
+        $lines[] = '# TYPE cdnfoundry_edge_identity_new_address_recent gauge';
+        foreach (IdentityAddresses::newSince(now()->toImmutable()->subHour()) as $id => $name) {
+            $lines[] = sprintf('cdnfoundry_edge_identity_new_address_recent{edge="%s",pop="%s"} 1', $id, $this->label($name));
+        }
+        $lines[] = '# HELP cdnfoundry_internal_certificate_expires_seconds Seconds until a certificate the control plane depends on ends.';
+        $lines[] = '# TYPE cdnfoundry_internal_certificate_expires_seconds gauge';
+        foreach (InternalCertificates::ends() as $name => $end) {
+            $lines[] = sprintf('cdnfoundry_internal_certificate_expires_seconds{certificate="%s"} %d', $name, $end - now()->getTimestamp());
+        }
         array_push($lines, ...$this->protectionLines());
         array_push($lines, ...$this->databaseRecoveryLines());
         $lines[] = '# HELP cdnfoundry_waf_scoring_failures_recent Requests the managed WAF could not score in the last 15 minutes, so inline inspection with unadjusted rules decided them.';

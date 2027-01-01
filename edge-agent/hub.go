@@ -62,6 +62,9 @@ type hub struct {
 	rotation     json.RawMessage
 	changed      chan struct{}
 	certificate  atomic.Pointer[tls.Certificate]
+	// trust replaces the configured readers' authorities for new connections once control has named others.
+	trust   atomic.Pointer[tls.Config]
+	trusted string
 
 	verifyMu       sync.Mutex
 	waiters        atomic.Int64
@@ -501,9 +504,33 @@ func (h *hub) refreshCertificate() error {
 	return nil
 }
 
+// internalCipherSuites are the TLS 1.2 suites of the links between this platform's own hosts: forward secrecy and
+// authenticated encryption only. TLS 1.3 is chosen whenever both ends offer it; TLS 1.2 is for a network between them that
+// mishandles 1.3. docker/nginx/peer-server.conf holds the same list.
+var internalCipherSuites = []uint16{
+	tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+}
+
+// refreshTrust applies the identity authorities the control plane named to every new connection. A connection that is
+// open keeps the authorities it was checked against until it closes.
+func (h *hub) refreshTrust() {
+	held := h.c.heldIdentityAuthorities()
+	if held == nil || held.Checksum == h.trusted {
+		return
+	}
+	h.roots = held.pool
+	configuration := h.tlsConfig()
+	configuration.GetConfigForClient = nil
+	h.trust.Store(configuration)
+	h.trusted = held.Checksum
+}
+
 func (h *hub) tlsConfig() *tls.Config {
 	return &tls.Config{
-		MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: h.roots,
+		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return h.trust.Load(), nil },
+		MinVersion:         tls.VersionTLS12, CipherSuites: internalCipherSuites, CurvePreferences: internalGroups(), ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: h.roots,
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			if certificate := h.certificate.Load(); certificate != nil {
 				return certificate, nil
@@ -672,7 +699,7 @@ func (c *client) runHub(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	roots, err := loadIdentityCA(required("EDGE_IDENTITY_CA_CERTIFICATE"))
+	roots, err := c.identityRoots(required("EDGE_IDENTITY_CA_CERTIFICATE"))
 	if err != nil {
 		return err
 	}
@@ -707,7 +734,9 @@ func (c *client) runHub(ctx context.Context) error {
 		}
 		h.verifyMu.Lock()
 		c.syncControlAddresses()
+		c.syncIdentityAuthorities()
 		h.verifyMu.Unlock()
+		h.refreshTrust()
 		h.control.refresh(c)
 		if err := c.hubHeartbeat(); err != nil && !strings.Contains(err.Error(), "context canceled") {
 			logger.Warn("hub heartbeat failed", "event", "hub_heartbeat_failed", "edge_id", c.id.EdgeID, "error", err.Error())

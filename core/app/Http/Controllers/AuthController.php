@@ -54,7 +54,7 @@ class AuthController extends Controller
             $created = $user->createTokenWithinLimit($request->string('device_name')->value() ?: 'api', 'device_name', expiresAt: now()->addDays(30));
             // The password, and the code when the account has one, were just checked.
             $created->accessToken->forceFill(['confirmed_at' => now()])->save();
-            AuditLog::record($user, 'auth.login', $user, [], $request->ip());
+            AuditLog::record($user, 'auth.login', $user, ['second_step' => $user->hasTwoStepSignIn()], $request->ip());
 
             return $created->plainTextToken;
         });

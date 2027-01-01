@@ -1,6 +1,6 @@
 # The XDP packet filter, compiled from source with a pinned compiler. The object is loaded by packet-filter, which
 # Fleet starts on edge and DNS hosts when an operator enables it.
-FROM debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS bpf
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS bpf
 RUN apt-get update -qq \
     && apt-get install -yqq --no-install-recommends 'clang-19=1:19.1.7-*' 'llvm-19=1:19.1.7-*' libbpf-dev linux-libc-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -10,7 +10,7 @@ COPY packetfilter/filter.c ./
 RUN clang-19 -O2 -g -target bpf -I"/usr/include/$(uname -m)-linux-gnu" -Wall -Werror -c filter.c -o /packet-filter.o \
     && llvm-strip-19 -g /packet-filter.o
 
-FROM golang:1.26.12-alpine@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674 AS build
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 ENV GOMAXPROCS=2 GOFLAGS=-p=2
 WORKDIR /src
 COPY go.mod go.sum *.go ./

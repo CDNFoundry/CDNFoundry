@@ -21,6 +21,7 @@ PREFIX = "cdnf-client-address-e2e"
 EDGE_NETWORK = os.environ.get("CDNF_EDGE_NETWORK", f"{os.environ.get('COMPOSE_PROJECT_NAME', 'cdnfoundry-dev')}_edge")
 HOST = "client-address.example"
 BEHIND_PROXY = "behind-proxy.example"
+RULED = "ruled.example"
 SIGNATURE = b"\r\n\r\n\x00\r\nQUIT\n"
 
 
@@ -99,7 +100,8 @@ def main() -> None:
         origin_config = temporary / "origin.conf"
         origin_config.write_text(
             "server { listen 80; location / { default_type text/plain; "
-            "return 200 'xff=$http_x_forwarded_for\nforwarded=$http_forwarded\ninternal=$http_x_cdn_client_address\n'; } }\n")
+            "return 200 'xff=$http_x_forwarded_for\nforwarded=$http_forwarded\ninternal=$http_x_cdn_client_address\n"
+            "real=$http_x_real_ip\ntrue=$http_true_client_ip\ncf=$http_cf_connecting_ip\nclient=$http_client_ip\nray=$http_cdnf_ray\npop=$http_cdnf_pop\nown=$http_x_own\n'; } }\n")
         origin_config.chmod(0o644)
         runtime = {"schema_version": 1, "sequence": 1, "generation_id": "e2e-generation-1", "certificates": {}, "hosts": {HOST: {
             "domain": HOST, "revision": 1, "settings": {"enabled": True},
@@ -114,6 +116,10 @@ def main() -> None:
         runtime["hosts"][BEHIND_PROXY] = json.loads(json.dumps(runtime["hosts"][HOST])) | {
             "domain": BEHIND_PROXY, "security": {"trusted_proxy_cidrs": ["198.51.100.0/24"]},
         }
+        runtime["hosts"][RULED] = json.loads(json.dumps(runtime["hosts"][HOST])) | {"domain": RULED, "rules": {"headers": [{
+            "id": 1, "conditions": [{"field": "header", "name": "CF-Connecting-IP", "operator": "equals", "value": "203.0.113.9"}],
+            "action": {"request": [{"op": "set", "name": "X-Own", "value": "matched"}, {"op": "set", "name": "True-Client-IP", "value": "set-by-rule"}], "response": []},
+        }]}}
         (temporary / "shared-default.json").write_text(json.dumps(runtime))
         (temporary / "shared-default.json").chmod(0o644)
         try:
@@ -138,6 +144,16 @@ def main() -> None:
             # A forged X-Forwarded-For or internal header changes nothing.
             forged = fetch(trusting, "198.51.100.8", {"X-Forwarded-For": "203.0.113.9", "Forwarded": "for=203.0.113.9", "X-CDN-Client-Address": "203.0.113.99"})
             assert forged["xff"] == "198.51.100.8" and "203.0.113" not in forged["forwarded"], forged
+
+            # Other proxies' names for the client, and the edge's own public headers, never reach the origin from a client. A header
+            # that means nothing to the edge does.
+            names = {"X-Real-IP": "real", "True-Client-IP": "true", "CF-Connecting-IP": "cf", "Client-IP": "client", "cdnf-ray": "ray", "cdnf-pop": "pop"}
+            for host in (HOST, BEHIND_PROXY):
+                spoofed = fetch(trusting, "198.51.100.8", {name: "203.0.113.9" for name in names} | {"X-Own": "kept"}, host)
+                assert all(spoofed[key] == "" for key in names.values()) and spoofed["own"] == "kept", spoofed
+            # A rule of the domain can still match on such a header, and a value the domain sets itself reaches its origin.
+            ruled = fetch(trusting, "198.51.100.8", {"CF-Connecting-IP": "203.0.113.9"}, RULED)
+            assert ruled["own"] == "matched" and ruled["true"] == "set-by-rule" and ruled["cf"] == "", ruled
 
             # Only a configured trusted proxy may supply X-Forwarded-For: the rightmost
             # address that is not itself a trusted proxy is the client.

@@ -163,7 +163,7 @@ class RoutingContractTest(unittest.TestCase):
     def amtool(self, *arguments: str) -> str:
         completed = subprocess.run(
             ["docker", "run", "--rm", "--entrypoint", "/bin/amtool", "-v", f"{ROOT / 'docker/alertmanager'}:/a:ro",
-             "prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a", *arguments],
+             "prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36", *arguments],
             check=True, capture_output=True, text=True)
         return completed.stdout.strip()
 
@@ -220,6 +220,8 @@ class CardinalityContractTest(unittest.TestCase):
 
     ALLOWED = {
         "pop": 200, "region": 50, "edge": 400, "status_class": 6, "cache_status": 8, "class": 6, "reason": 8, "rcode": 7, "outcome": 2,
+        # TLS with origins: two versions, none or other; the groups Vector names, none or other; ok or failed.
+        "version": 4, "group": 9, "result": 2,
     }
     # Metrics that carry a PoP's hosts: label sets multiply, so each metric's worst case is checked against one budget.
     BUDGET_PER_METRIC = 200_000
@@ -256,7 +258,7 @@ class CardinalityContractTest(unittest.TestCase):
 class SecurityClassContractTest(unittest.TestCase):
     """Security events use a fixed class set, and every reason a cell can report maps into it."""
 
-    CLASSES = {"waf", "block", "cache_abuse_detected", "emergency_mode", "dns_response_limit", "waf_body_limit"}
+    CLASSES = {"waf", "block", "cache_abuse_detected", "emergency_mode", "dns_response_limit", "waf_body_limit", "domain_rate_exceeded"}
 
     def test_vector_assigns_only_the_fixed_classes(self) -> None:
         source = (ROOT / "docker/vector/vector.yaml").read_text()

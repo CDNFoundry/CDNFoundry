@@ -66,6 +66,8 @@ def render(now: float) -> str:
         emit("cdnf_edge_origin_failures_total", base, origin_failures)
         for klass in model.SECURITY:
             emit("cdnf_edge_security_events_total", {**base, "class": klass}, model.security_total(pop, klass, now, scenarios))
+        for version, group, result, share in model.ORIGIN_TLS:
+            emit("cdnf_edge_origin_tls_handshakes_total", {**base, "version": version, "group": group, "result": result}, model.total_requests(pop, now, scenarios) * share)
         for reason in model.TLS_REASONS:
             emit("cdnf_edge_tls_failures_total", {**base, "reason": reason}, model.tls_total(pop, reason, now, scenarios))
         for rcode in model.DNS_RCODE:
@@ -134,7 +136,7 @@ def event_rows(minute: int, pop: dict, scenarios: model.Scenarios, per_minute: i
         elif security < 5:
             klass, action, reason = "cache_abuse_detected", "block", "cache_abuse_detected"
         elif security < 8:
-            klass, action, reason = "block", "block", "domain_rate_exceeded"
+            klass, action, reason = "domain_rate_exceeded", "block", "domain_rate_exceeded"
         v6 = h(10) % 100 >= 70
         protocol = "TLSv1.3" if h(11) % 100 < 80 else "TLSv1.2"
         country = COUNTRIES[h(12) % len(COUNTRIES)]
@@ -148,7 +150,7 @@ def event_rows(minute: int, pop: dict, scenarios: model.Scenarios, per_minute: i
             "client_ip": f"2001:db8:{h(19) % 8:x}::{1 + h(20) % 1000}" if v6 else f"{DOCUMENTATION_NETWORKS[h(19) % 3]}.{1 + h(20) % 250}", "ip_version": "6" if v6 else "4",
             "country": country[0], "continent": country[1], "asn": 64500 + h(21) % 12, "user_agent": AGENTS[h(22) % len(AGENTS)], "event_type": "request",
             "request_time_ms": int(5 + ((h(23) % 1000) / 1000) ** 4 * 900) + (900 if flood else 0), "server_protocol": "h2" if h(24) % 100 < 60 else "http/1.1" if h(24) % 100 < 95 else "h3",
-            "ssl_protocol": protocol, "ssl_cipher": CIPHERS[protocol], "scheme": "https", "request_id": f"{h(25):016x}{h(26):016x}",
+            "ssl_protocol": protocol, "ssl_cipher": CIPHERS[protocol], "tls_group": "P-256" if protocol == "TLSv1.2" else "X25519MLKEM768" if h(29) % 100 < 65 else "X25519", "scheme": "https", "request_id": f"{h(25):016x}{h(26):016x}",
             "waf_profile": "balanced", "waf_rule_id": rule, "waf_score": 5 if rule else 0, "waf_action": "block" if rule else "inspect" if h(27) % 10 < 3 else "off",
             "waf_processing_us": 200 + h(28) % 800,
         })

@@ -142,7 +142,7 @@ count(ALERTS{alertstate="firing",team="soc"}) or (0 * max(up))
 
 #### Security events by reason
 
-Security events by class: waf, block, cache abuse, emergency mode, and WAF body limit. Looks back 48 hours, whatever the dashboard range. Follows the region, pop, edge, domain filters; does not follow pool, hostname.
+Security events by class: waf, block, domain request limit, cache abuse, emergency mode, and WAF body limit. Looks back 48 hours, whatever the dashboard range. Follows the region, pop, edge, domain filters; does not follow pool, hostname.
 
 - **Shows:** Time series.
 - **Data:** ClickHouse: `cdnf.edge_traffic_1m`, `cdnf.edge_traffic_hourly`, `cdnf.edge_traffic_daily`.

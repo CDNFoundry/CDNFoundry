@@ -17,6 +17,7 @@ final class SecurityConfig
     public const LIMIT_LABELS = [
         'requests_per_second' => ['Requests per second', 'Steady requests one client may send each second before it is slowed or refused.'],
         'request_burst' => ['Request burst', 'Extra requests one client may send at once above the steady rate.'],
+        'domain_requests_per_second' => ['Requests per second for the domain', 'Requests one cell serves for this domain each second, all clients together. More are refused with 429. Under a profile other than Advanced it is fixed.'],
         'connections_per_client' => ['Connections per client', 'Open connections allowed from one client address at the same time.'],
         'connections_per_domain' => ['Connections per domain', 'Open connections to this domain at the same time, across all clients, on one cell.'],
         'tls_handshakes_per_second' => ['TLS handshakes per second', 'New TLS sessions one client may start each second.'],
@@ -80,14 +81,43 @@ final class SecurityConfig
     public static function defaults(string $profile = 'standard'): array
     {
         $profile = array_key_exists($profile, self::profileOptions()) ? $profile : 'standard';
+        $limits = self::ceilingLimits($profile);
+        if ($profile === self::MANUAL_PROFILE) {
+            // A raised platform ceiling is room to grow, not a value a domain starts with.
+            $limits['domain_requests_per_second'] = (int) config('security.profiles.standard.domain_requests_per_second');
+        }
 
         return [
             'profile' => $profile,
             'quarantine_policy' => 'manual',
             'allowed_methods' => config('security.allowed_methods'),
             'trusted_proxy_cidrs' => [],
-            'limits' => self::ceilingLimits($profile),
+            'limits' => $limits,
         ];
+    }
+
+    /** The saved settings of a domain, complete, or the defaults of a domain that saved none. */
+    public static function settings(Domain $domain): array
+    {
+        $settings = is_array($domain->security_settings) ? $domain->security_settings : self::defaults();
+
+        return [...$settings, 'limits' => self::withDomainRate($settings['limits'], $settings['profile'])];
+    }
+
+    /**
+     * The domain's own request limit used to be fixed at eight times the client rate plus the burst. Settings, snapshots and
+     * API clients from before it could be set do not carry it: a fixed profile gets its own value, custom limits that result.
+     */
+    private static function withDomainRate(array $limits, string $profile): array
+    {
+        if (isset($limits['domain_requests_per_second'])) {
+            return $limits;
+        }
+        $limits['domain_requests_per_second'] = $profile === self::MANUAL_PROFILE
+            ? (int) ($limits['requests_per_second'] ?? 0) * 8 + (int) ($limits['request_burst'] ?? 0)
+            : self::ceilingLimits($profile)['domain_requests_per_second'];
+
+        return $limits;
     }
 
     public static function profileOptions(): array
@@ -113,7 +143,7 @@ final class SecurityConfig
     public static function ceilingLimits(string $profile): array
     {
         if ($profile === self::MANUAL_PROFILE) {
-            return collect(config('security.profiles'))
+            $ceilings = collect(config('security.profiles'))
                 ->reduce(function (array $ceilings, array $limits): array {
                     foreach ($limits as $field => $value) {
                         $ceilings[$field] = max($ceilings[$field] ?? $value, $value);
@@ -121,6 +151,11 @@ final class SecurityConfig
 
                     return $ceilings;
                 }, []);
+            // The one ceiling an administrator can raise, for a busy domain: Platform settings, Account limits.
+            $ceilings['domain_requests_per_second'] = max($ceilings['domain_requests_per_second'],
+                (int) app(PlatformSettings::class)->valueOrDefault('account_limits', 'domain_requests_per_second'));
+
+            return $ceilings;
         }
 
         $limits = config("security.profiles.$profile");
@@ -139,6 +174,10 @@ final class SecurityConfig
         $profile = (string) ($input['profile'] ?? 'standard');
         if (! in_array($profile, $profiles, true)) {
             throw ValidationException::withMessages(['profile' => 'The selected security profile is invalid.']);
+        }
+        if (is_array($input['limits'] ?? null) && ! array_key_exists('domain_requests_per_second', $input['limits'])
+            && is_numeric($input['limits']['requests_per_second'] ?? 0) && is_numeric($input['limits']['request_burst'] ?? 0)) {
+            $input['limits'] = self::withDomainRate($input['limits'], $profile);
         }
         $ceilings = self::ceilingLimits($profile);
         $integerRules = [];
@@ -168,7 +207,7 @@ final class SecurityConfig
 
     public static function compile(Domain $domain): array
     {
-        $configured = is_array($domain->security_settings) ? $domain->security_settings : self::defaults();
+        $configured = self::settings($domain);
         $enforcedProfile = match ($domain->security_state) {
             'quarantined' => 'quarantine',
             'restricted', 'suspected' => 'protected',
@@ -222,7 +261,7 @@ final class SecurityConfig
         $state = (string) $domain->automatic_security_state;
         $limits = null;
         if (in_array($state, ['suspected', 'restricted'], true)) {
-            $configured = is_array($domain->security_settings) ? $domain->security_settings : self::defaults();
+            $configured = self::settings($domain);
             $limits = [];
             foreach (self::ceilingLimits('protected') as $name => $maximum) {
                 $limits[$name] = min((int) ($configured['limits'][$name] ?? $maximum), (int) $maximum);

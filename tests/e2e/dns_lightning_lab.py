@@ -22,7 +22,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[2] if len(pathlib.Path(__file__).resolve().parents) > 2 else pathlib.Path("/")
 PDNS_IMAGE = "powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758"
 DNSDIST_IMAGE = "powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23"
-STORE_IMAGE = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168"
+STORE_IMAGE = "chrislusf/seaweedfs:4.60@sha256:0a796e4ce986c7ebe3993de8b356ef5c702fe113f18ce999b82f872170e98bae"
 LIGHTNING_STREAM_IMAGE = os.environ.get("CDNF_LIGHTNING_STREAM_IMAGE", "cdnfoundry/lightning-stream:e2e")
 API_KEY = "pdns-dev-api-key"
 BUCKET = "cdnfoundry-dns-lightning"
@@ -128,7 +128,7 @@ class Lab:
             docker("rm", "-fv", *names, check=False)
         volumes = docker("volume", "ls", "-q", "--filter", f"name=^{self.prefix}-").stdout.split()
         if volumes:
-            docker("volume", "rm", "-fv", *volumes, check=False)
+            docker("volume", "rm", "-f", *volumes, check=False)
         docker("network", "rm", self.network, check=False)
 
     def up(self) -> None:
@@ -163,7 +163,7 @@ class Lab:
         raise RuntimeError("the object store did not start")
 
     # --- one DNS instance: PowerDNS plus Lightning Stream sharing a database volume -------------------------------------
-    def start_instance(self, label: str, kind: str, *, pdns_memory: str = "512m", stream_memory: str = "768m", extra_pdns_lines: tuple[str, ...] = (), bucket: str = BUCKET, alias: str | None = None) -> str:
+    def start_instance(self, label: str, kind: str, *, pdns_memory: str = "512m", stream_memory: str = "768m", extra_pdns_lines: tuple[str, ...] = (), bucket: str = BUCKET, alias: str | None = None, mounts: tuple[str, ...] = ()) -> str:
         volume = self.name(label, "lmdb")
         docker("volume", "create", volume)
         docker("run", "--rm", "--user", "root", "-v", f"{volume}:/lmdb", "--entrypoint", "chown", PDNS_IMAGE, "-R", "953:953", "/lmdb")
@@ -181,7 +181,7 @@ class Lab:
         pdns = self.name(label, "pdns")
         names = ["--network-alias", alias] if alias else []
         docker("run", "-d", "--name", pdns, "--network", self.network, *names, "--memory", pdns_memory, "-v", f"{volume}:/var/lib/powerdns-lmdb",
-               "-v", f"{config}:/etc/powerdns/pdns.conf:ro", PDNS_IMAGE, "--daemon=no", "--guardian=no", "--disable-syslog")
+               *(part for mount in mounts for part in ("-v", mount)), "-v", f"{config}:/etc/powerdns/pdns.conf:ro", PDNS_IMAGE, "--daemon=no", "--guardian=no", "--disable-syslog")
         self.wait_api(pdns)
         stream = self.name(label, "stream")
         environment = {
@@ -191,7 +191,7 @@ class Lab:
             "LIGHTNING_STREAM_CREATE_BUCKET": "true" if kind == "primary" else "false",
             "LIGHTNING_STREAM_CLEANUP": "true" if kind == "primary" else "false",
         }
-        args = ["run", "-d", "--name", stream, "--network", self.network, "--memory", stream_memory, "-v", f"{volume}:/var/lib/powerdns-lmdb",
+        args = ["run", "-d", "--read-only", "--tmpfs", "/tmp", "--name", stream, "--network", self.network, "--memory", stream_memory, "-v", f"{volume}:/var/lib/powerdns-lmdb",
                 "-v", f"{ROOT / 'docker/lightning-stream/lightningstream.yaml'}:/etc/lightningstream.yaml:ro", "-v", f"{secrets}:/run/secrets:ro"]
         for key, value in environment.items():
             args += ["-e", f"{key}={value}"]
@@ -248,8 +248,11 @@ class Lab:
         def post(index: int) -> None:
             body = json.dumps(self.zone_body(f"z{index}.example.test.", index, records)).encode()
             request = urllib.request.Request(f"http://{address}:8081/api/v1/servers/localhost/zones", data=body, method="POST", headers={"X-API-Key": API_KEY})
-            with urllib.request.urlopen(request, timeout=120) as response:
-                response.read()
+            try:
+                with urllib.request.urlopen(request, timeout=120) as response:
+                    response.read()
+            except urllib.error.HTTPError as error:
+                raise RuntimeError(f"zone {index}: {error.code} {error.read().decode(errors='replace')[:300]}") from error
 
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             list(pool.map(post, range(start, start + count)))

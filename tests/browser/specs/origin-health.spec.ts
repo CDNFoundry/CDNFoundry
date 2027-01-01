@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectAccessible, settle, signIn, userPassword } from './helpers';
+import { expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
 async function openRecords(page: Page): Promise<void> {
     await signIn(page, 'app', 'user@browser.test', userPassword);
@@ -9,7 +9,7 @@ async function openRecords(page: Page): Promise<void> {
     await settle(page);
     await page.getByRole('link', { name: 'tenant-30.example.net', exact: true }).click();
     await settle(page);
-    await page.getByRole('tab', { name: /DNS records/ }).click();
+    await openTab(page.getByRole('tab', { name: /DNS records/ }));
     await settle(page);
 }
 

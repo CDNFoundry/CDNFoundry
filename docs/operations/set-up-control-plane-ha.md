@@ -54,7 +54,7 @@ Throughout this page the active node is `control-1` at `203.0.113.10`, and the n
 
 ## 2. Turn the private network on
 
-PostgreSQL and Valkey replicate between the two nodes, and that traffic never crosses the public internet unencrypted. Fleet connects the two hosts for you: over their private network when they have one, and otherwise through a WireGuard tunnel that it installs.
+PostgreSQL and Valkey replicate between the two nodes, and that traffic never crosses the public internet unencrypted. Fleet connects the two hosts for you: through a WireGuard tunnel that it installs, also when they share a private network ([Encrypt data between hosts](node-connections.md#encrypt-data-between-hosts)). A network that was already on before that option existed uses their private network when they have one, until you run `network apply --encrypt on`.
 
 Once per installation, see the plan and accept it:
 
@@ -65,7 +65,7 @@ cdnfoundry-fleet network apply
 
 **Expected result:** `network apply` ends with `"status": "applied"`. With one control node there may be nothing to connect yet; accepting turns the feature on, and `add-standby` then connects the pair. See [How nodes connect](node-connections.md).
 
-If you already have a private network or VPN between the hosts and want Fleet to leave it as it is, skip this step. `add-standby` reads each host's one private address over SSH, or takes `--replication-address` and `--active-replication-address`.
+If you already have a private network or VPN between the hosts and want Fleet to leave it as it is, skip this step. That network must be one you trust: Fleet adds no encryption to it. `add-standby` reads each host's one private address over SSH, or takes `--replication-address` and `--active-replication-address`.
 
 ## 3. Add the standby
 

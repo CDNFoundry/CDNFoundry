@@ -49,6 +49,24 @@ def test_wrong_passphrase_is_refused(tmp_path: Path) -> None:
         Vault(tmp_path / "fleet.db", "another passphrase!").unlock()
 
 
+def test_the_slow_derivation_runs_once_per_salt_and_passphrase(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from cdnfoundry_fleet import vault as module
+
+    Vault(tmp_path / "fleet.db", PASS).create()
+    calls, derive = [], module._derive
+    monkeypatch.setattr(module, "_derive", lambda *given: calls.append(given) or derive(*given))
+    first = Vault(tmp_path / "fleet.db", PASS)
+    first.unlock()
+    first.unlock()
+    assert len(calls) == 1
+    # Another process changes the passphrase: the key held here no longer opens the vault.
+    other = Vault(tmp_path / "fleet.db", PASS)
+    other.change_passphrase("a brand new passphrase")
+    other.unlock()
+    with pytest.raises(VaultError, match="Wrong passphrase"):
+        first.unlock()
+
+
 def test_short_passphrase_is_refused(tmp_path: Path) -> None:
     with pytest.raises(VaultError, match="at least"):
         Vault(tmp_path / "fleet.db", "short").create()

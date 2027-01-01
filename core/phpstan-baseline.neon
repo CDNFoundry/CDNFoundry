@@ -535,12 +535,6 @@ parameters:
 			path: app/Filament/Domain/Resources/Domains/DomainDetailSections.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Collection\<int, Illuminate\\Database\\Eloquent\\Model\>\|Illuminate\\Database\\Eloquent\\Model\:\:\$active_tls_certificate_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Filament/Domain/Resources/Domains/Pages/ViewDomain.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Collection\<int, Illuminate\\Database\\Eloquent\\Model\>\|Illuminate\\Database\\Eloquent\\Model\:\:\$cache_development_mode_until\.$#'
 			identifier: property.notFound
 			count: 1
@@ -579,7 +573,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Collection\<int, Illuminate\\Database\\Eloquent\\Model\>\|Illuminate\\Database\\Eloquent\\Model\:\:\$revision\.$#'
 			identifier: property.notFound
-			count: 28
+			count: 24
 			path: app/Filament/Domain/Resources/Domains/Pages/ViewDomain.php
 
 		-
@@ -597,7 +591,7 @@ parameters:
 		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Collection\<int, Illuminate\\Database\\Eloquent\\Model\>\|Illuminate\\Database\\Eloquent\\Model\:\:tlsCertificates\(\)\.$#'
 			identifier: method.notFound
-			count: 7
+			count: 5
 			path: app/Filament/Domain/Resources/Domains/Pages/ViewDomain.php
 
 		-
@@ -627,7 +621,7 @@ parameters:
 		-
 			message: '#^Cannot access property \$id on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
 			identifier: property.nonObject
-			count: 58
+			count: 56
 			path: app/Filament/Domain/Resources/Domains/Pages/ViewDomain.php
 
 		-

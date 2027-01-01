@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn } from './helpers';
+import { adminPassword, expectAccessible, openTab, settle, signIn } from './helpers';
 
 // The Sensitive data check and AI protection sheets on the domain page: an example in every input, a tooltip on the unclear parts, a save, and a removal.
 
@@ -7,7 +7,7 @@ async function openAction(page: Page, testId: string, heading: string) {
     await signIn(page, 'admin', 'admin@browser.test', adminPassword);
     await page.goto('/admin/domains/1');
     await settle(page);
-    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+    await openTab(page.getByRole('tab', { name: 'Overview', exact: true }));
     await page.getByTestId(testId).click();
     const modal = page.locator('.fi-modal-window:visible');
     await expect(modal.getByRole('heading', { name: heading })).toBeVisible();

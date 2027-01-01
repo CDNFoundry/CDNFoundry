@@ -534,6 +534,24 @@ def test_quay_is_read_with_an_anonymous_token(monkeypatch) -> None:
                      (f"https://quay.io/v2/coreos/etcd/manifests/{B}", "Bearer anonymous")]
 
 
+def test_every_page_of_a_long_tag_list_is_read(monkeypatch) -> None:
+    first = "https://registry-1.docker.io/v2/library/postgres/tags/list?n=1000"
+    pages = {first: (["9.6", "18.6-alpine3.24"], '</v2/library/postgres/tags/list?last=18.6&n=1000>; rel="next"'),
+             "https://registry-1.docker.io/v2/library/postgres/tags/list?last=18.6&n=1000": (["18.7-alpine3.24"], "")}
+
+    def answer(url: str, **_options):
+        if url not in pages:
+            return b'{"token": "anonymous"}', {}
+        tags, link = pages[url]
+        return json.dumps({"tags": tags}).encode(), {"link": link} if link else {}
+
+    monkeypatch.setattr(sp.sources, "request", answer)
+    assert sp.sources.Registry().tags(f"postgres:18.6-alpine3.24@{A}") == ["9.6", "18.6-alpine3.24", "18.7-alpine3.24"]
+    pages[first] = (["9.6"], '<https://elsewhere.test/next>; rel="next"')
+    with pytest.raises(sp.sources.SourceUnavailable, match="another host"):
+        sp.sources.Registry().tags(f"postgres:18.6-alpine3.24@{A}")
+
+
 @pytest.mark.parametrize(("result", "code"), [("not-fully-checked", 1), ("blocked", 1), ("no-fix", 0), ("fix-available", 0), ("blocked-fixes", 0)])
 def test_a_live_run_that_checked_nothing_is_red_after_the_feed_is_published(tmp_path: Path, result: str, code: int) -> None:
     steps = yaml.safe_load((ROOT / ".github/workflows/security-patches.yml").read_text())["jobs"]["status"]["steps"]

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Jobs\DispatchOriginTest;
 use App\Models\DnsRecord;
 use App\Models\Domain;
 use App\Models\Edge;
@@ -70,7 +71,7 @@ final class OriginProbeOutcome
         }
         EdgeTask::query()->create(['id' => (string) Str::uuid(), 'edge_id' => $candidate->id, 'type' => 'origin_test', 'status' => 'pending', 'payload' => [
             'operation_id' => $operation->id, 'domain_id' => $record->domain_id, 'record_id' => $record->id, 'destination' => $destination, 'probe_expires_at' => OriginMonitoring::taskExpiry(true), 'confirmation_of' => $first->id,
-            'origin_role' => $role, 'origin' => $origin, 'addresses' => $operation->input['addresses'] ?? [],
+            'origin_role' => $role, 'origin' => DispatchOriginTest::probeOrigin($record->name, $origin), 'origin_checksum' => OriginHealth::checksum($origin), 'addresses' => $operation->input['addresses'] ?? [],
             'address_family' => $family, 'probe_group' => OriginProbePlanner::group($candidate),
             'private_allowlist' => app(PlatformSettings::class)->get('origin_safety', 'private_origin_allowlist'),
             'blocked_networks' => app(PlatformSettings::class)->get('origin_safety', 'blocked_origin_networks'),
@@ -156,6 +157,7 @@ final class OriginProbeOutcome
             'observer' => $representative['edge'] ?? null, 'at' => now()->toIso8601String(),
             'latency_ms' => $result['latency_ms'] ?? null, 'http_status' => $result['http_status'] ?? null,
             'failure_reason' => $result['failure_reason'] ?? null, 'resolved_address' => $result['resolved_address'] ?? null, 'tls_result' => $result['tls_result'] ?? null,
+            ...OriginHealth::tlsFacts($result),
             'scope' => $scope, 'failed_groups' => implode(',', $failedGroups), 'not_monitored' => implode(',', $notMonitored),
             'regions' => array_values($regions),
             'worker_faults' => count(array_unique($workerFaults)), 'failure_streak' => $streak,

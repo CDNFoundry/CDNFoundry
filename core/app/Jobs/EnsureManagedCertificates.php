@@ -19,6 +19,9 @@ class EnsureManagedCertificates implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
+    /** Orders that may wait to start before the next ones are spread. */
+    private const ORDERS_AT_ONCE = 5;
+
     public int $tries = 3;
 
     public int $uniqueFor = 300;
@@ -57,7 +60,7 @@ class EnsureManagedCertificates implements ShouldBeUnique, ShouldQueue
                 $order = TlsOrder::query()->create([
                     'domain_id' => $domain->id, 'status' => 'pending', 'names' => $names,
                     'names_hash' => hash('sha256', implode("\0", $names)),
-                    'available_at' => now()->addSeconds(random_int(0, max(0, (int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_initial_jitter_seconds')))),
+                    'available_at' => now()->addSeconds(self::startDelay()),
                 ]);
                 $queued[] = $order->id;
                 Operation::query()->create([
@@ -72,6 +75,18 @@ class EnsureManagedCertificates implements ShouldBeUnique, ShouldQueue
                     'finished_at' => now(),
                 ]);
         });
+    }
+
+    /**
+     * A few new hostnames order at once. Only when many orders already wait is a new one spread over the configured time, so a
+     * bulk onboarding does not reach the certificate authority in one moment.
+     */
+    private static function startDelay(): int
+    {
+        $waiting = TlsOrder::query()->where('status', 'pending')->limit(self::ORDERS_AT_ONCE)->count();
+        $spread = max(0, (int) app(PlatformSettings::class)->valueOrDefault('certificates', 'acme_initial_jitter_seconds'));
+
+        return $waiting < self::ORDERS_AT_ONCE ? 0 : random_int(0, $spread);
     }
 
     public function uniqueId(): string

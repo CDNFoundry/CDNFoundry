@@ -204,7 +204,7 @@ func (c *client) configurePurgeLog() error {
 	}
 	follower := &purgeFollower{directory: c.storeDir, mapBytes: c.storeMapBytes, limit: defaultPurgeMarkerLimit, hubs: hubs, failures: map[string]sourceFailure{}}
 	if len(hubs) > 0 {
-		if _, err := loadIdentityCA(required("EDGE_IDENTITY_CA_CERTIFICATE")); err != nil {
+		if _, err := c.identityRoots(required("EDGE_IDENTITY_CA_CERTIFICATE")); err != nil {
 			return err
 		}
 	}
@@ -248,7 +248,7 @@ func (c *client) refreshPurgeSources() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.keys = slices.Clone(c.trustedSigningKeys())
-	sum := sha256.Sum256([]byte(c.id.Certificate + "|" + c.controlRoute.Checksum))
+	sum := sha256.Sum256([]byte(c.id.Certificate + "|" + c.controlRoute.Checksum + "|" + c.identityAuthoritiesChecksum()))
 	built := hex.EncodeToString(sum[:])
 	if f.builtOn == built {
 		return
@@ -256,7 +256,7 @@ func (c *client) refreshPurgeSources() {
 	var sources []relaySource
 	if len(f.hubs) > 0 {
 		certificate, err := tls.X509KeyPair([]byte(c.id.Certificate), []byte(c.id.PrivateKey))
-		roots, caErr := loadIdentityCA(env("EDGE_IDENTITY_CA_CERTIFICATE", ""))
+		roots, caErr := c.identityRoots(env("EDGE_IDENTITY_CA_CERTIFICATE", ""))
 		if err != nil || caErr != nil {
 			logger.Warn("purge log hubs could not be prepared", "event", "purge_log_failed", "edge_id", c.id.EdgeID, "error", errors.Join(err, caErr).Error())
 		} else {

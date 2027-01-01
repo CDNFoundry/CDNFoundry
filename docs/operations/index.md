@@ -47,6 +47,7 @@ metrics.
 - [Atomic edge runtime generations](runtime-generations.md): how an edge publishes, validates, recovers, and rolls back its runtime configuration.
 - [Software supply-chain verification](software-supply-chain.md): verify image digests, signatures, SBOMs, provenance, and scans.
 - [Signing-key rotation](signing-key-rotation.md): replace the artifact signing key without re-enrolling any PoP.
+- [Replace the identity authority](identity-authority.md): replace the authority behind edge, hub, and DNS node identities while every host stays enrolled.
 - [Scaling](scaling.md): add capacity without adding per-domain processes.
 - [Bounded cell inventory](cell-inventory.md) and [Multi-cell pools](multi-cell-pools.md): slot assignment,
   capacity, movement, and recovery.

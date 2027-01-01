@@ -11,6 +11,7 @@ use App\Models\EdgeRevision;
 use App\Models\EdgeTask;
 use App\Models\EmergencyMode;
 use App\Models\User;
+use App\Support\PlatformSettings;
 use App\Support\SecurityConfig;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -71,6 +72,51 @@ class SecurityApiTest extends TestCase
         $manual['limits']['requests_per_second'] = config('security.profiles.standard.requests_per_second') + 1;
         $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security", $manual)
             ->assertUnprocessable()->assertJsonValidationErrors('limits.requests_per_second');
+    }
+
+    public function test_the_request_limit_of_a_whole_domain_is_a_setting_an_administrator_can_make_room_for(): void
+    {
+        Queue::fake();
+        [$user, $domain] = $this->ownedDomain();
+        foreach (['standard' => 1000, 'protected' => 475, 'quarantine' => 90] as $profile => $limit) {
+            $this->assertSame($limit, SecurityConfig::defaults($profile)['limits']['domain_requests_per_second']);
+        }
+        $manual = $this->settings(SecurityConfig::MANUAL_PROFILE);
+        $manual['limits']['domain_requests_per_second'] = 5000;
+        $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security", $manual)
+            ->assertUnprocessable()->assertJsonValidationErrors('limits.domain_requests_per_second');
+
+        app(PlatformSettings::class)->update('account_limits', ['domain_requests_per_second' => 5000]);
+        $this->app->forgetInstance(PlatformSettings::class);
+        $this->assertSame(1000, SecurityConfig::defaults(SecurityConfig::MANUAL_PROFILE)['limits']['domain_requests_per_second'], 'the ceiling is not a default');
+        $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security", $manual)->assertAccepted();
+        $this->assertSame(5000, SecurityConfig::compile($domain->refresh())['limits']['domain_requests_per_second']);
+
+        // An attack tightens it with the other limits, and the fixed profiles do not move with the ceiling.
+        $domain->update(['security_state' => 'restricted']);
+        $this->assertSame(475, SecurityConfig::compile($domain->refresh())['limits']['domain_requests_per_second']);
+        $this->assertSame(1000, SecurityConfig::ceilingLimits('standard')['domain_requests_per_second']);
+    }
+
+    public function test_settings_from_before_the_domain_limit_keep_the_limit_they_had(): void
+    {
+        Queue::fake();
+        [$user, $domain] = $this->ownedDomain();
+        $manual = SecurityConfig::defaults(SecurityConfig::MANUAL_PROFILE);
+        $manual['limits']['requests_per_second'] = 30;
+        $manual['limits']['request_burst'] = 40;
+        unset($manual['limits']['domain_requests_per_second']);
+        $domain->update(['security_settings' => $manual]);
+
+        $this->assertSame(280, SecurityConfig::compile($domain->refresh())['limits']['domain_requests_per_second']);
+        $this->actingAs($user)->getJson("/api/domains/{$domain->id}/security")->assertOk()->assertJsonPath('data.limits.domain_requests_per_second', 280);
+        $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security", $manual)->assertAccepted();
+        $this->assertSame(280, $domain->refresh()->security_settings['limits']['domain_requests_per_second']);
+
+        $standard = $this->settings('standard');
+        unset($standard['limits']['domain_requests_per_second']);
+        $this->actingAs($user)->patchJson("/api/domains/{$domain->id}/security", $standard)->assertAccepted();
+        $this->assertSame(1000, $domain->refresh()->security_settings['limits']['domain_requests_per_second']);
     }
 
     public function test_manual_limits_compile_under_stricter_operational_state_ceilings(): void
@@ -307,6 +353,27 @@ class SecurityApiTest extends TestCase
         $this->actingAs($admin)->postJson("/api/admin/domains/{$domain->id}/return-to-normal", [])->assertAccepted()
             ->assertJsonPath('data.state', 'recovering')->assertJsonPath('data.target_pool_id', $shared->id);
         $this->assertDatabaseHas('security_events', ['domain_id' => $domain->id, 'reason_code' => 'domain_quarantined']);
+    }
+
+    public function test_quarantine_says_why_no_pool_can_take_the_domain(): void
+    {
+        Queue::fake();
+        [, $domain] = $this->ownedDomain(true);
+        $admin = User::factory()->admin()->create();
+        $pool = EdgePool::query()->where('kind', 'quarantine')->firstOrFail();
+        $pool->update(['enabled' => false]);
+        $path = "/api/admin/domains/{$domain->id}/quarantine";
+
+        $this->actingAs($admin)->postJson($path)->assertConflict()
+            ->assertJsonPath('message', "The quarantine service pool \"{$pool->name}\" is disabled. Enable it under Service pools first.");
+        $pool->update(['enabled' => true, 'withdrawn' => true]);
+        $this->actingAs($admin)->postJson($path)->assertConflict()
+            ->assertJsonPath('message', "The quarantine service pool \"{$pool->name}\" is withdrawn. Restore it under Service pools first.");
+        $this->assertSame('normal', $domain->refresh()->security_state);
+        $this->assertDatabaseMissing('security_events', ['domain_id' => $domain->id]);
+
+        $pool->update(['withdrawn' => false]);
+        $this->actingAs($admin)->postJson($path)->assertAccepted();
     }
 
     public function test_pool_maintenance_is_bounded_async_idempotent_and_expires(): void

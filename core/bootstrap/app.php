@@ -26,6 +26,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Validation\ValidationException;
+use Predis\PredisException;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -153,6 +154,15 @@ return Application::configure(basePath: dirname(__DIR__))
                 'code' => $codes[$status] ?? ($status >= 500 ? 'server_error' : 'http_error'),
                 'details' => (object) [],
             ], $status, $exception->getHeaders());
+        });
+        $exceptions->render(function (RedisException|PredisException $exception, Request $request) {
+            if (! $request->is('api/*') && ! $request->is('edge/*')) {
+                return null;
+            }
+
+            // The queue, the sessions, or the cache did not answer. The request may be sent again with the same Idempotency-Key.
+            return response()->json(['message' => 'The platform cannot accept this request right now. Try again shortly.', 'code' => 'queue_unavailable', 'details' => (object) []], 503)
+                ->header('Retry-After', '10');
         });
         $exceptions->render(function (Throwable $exception, Request $request) {
             if (! $request->is('api/*') && ! $request->is('edge/*') || config('app.debug')) {

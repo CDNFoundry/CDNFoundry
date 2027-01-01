@@ -55,6 +55,13 @@ new revision. In the API, send `PATCH /api/admin/domains/{domain}/raw-request-ro
 with `{"mode": "sampled", "sample_percent": 5}` or `{"mode": "all"}`;
 `GET /api/domains/{domain}/raw-request-rows` reads it.
 
+**During a flood** every domain keeps fewer rows of one kind: requests refused
+because a client or the domain went over its request or connection limit. Each
+edge worker writes at most 50 of these rows a second and only counts the rest.
+For example, when 4,000 requests a second are refused on one worker, the log
+shows about 50 of them for that second, and the totals still show 4,000. Blocks
+by the firewall, the WAF and your own rules always keep their rows.
+
 ::: warning Upgrade every edge and collector first
 An edge cell from an earlier release ignores the choice and keeps every row.
 Turn sampling on only after the control plane, ClickHouse, every collector and

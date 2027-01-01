@@ -87,7 +87,7 @@ LINKS_CHECKED = {"enabled": True, "checked_at": "2026-12-14 03:23", "links": [
 ]}
 
 # How long each kind of upgrade step takes in the documentation scene, in seconds.
-STEP_SECONDS = {"prepull": 41.2, "provision": 7.4, "upload": 2.1, "validate": 16.8, "activate": 33.5, "gate": 12.9}
+STEP_SECONDS = {"prepull": 41.2, "provision": 7.4, "upload": 2.1, "validate": 16.8, "drain": 338.4, "activate": 33.5, "gate": 12.9, "undrain": 11.6}
 UPGRADE_RELEASE = "v2.1.0"
 
 
@@ -140,7 +140,7 @@ class FixtureWeb(FleetWeb):
         roles = {node["role"] for node in state["nodes"].values()}
         target = {"release": UPGRADE_RELEASE, "irreversible_migration": False, "images": {"core": "sha256:" + "b" * 64}, "configs": {},
                   "roles": {role: {"images": ["core"]} for role in roles}}
-        plan = actions.plan_upgrade(state["nodes"], None, target)
+        plan = actions.plan_upgrade(state["nodes"], None, target, drain=True)
         tracker = engine.progress
         tracker.plan(plan_steps(plan))
         hosts = list(dict.fromkeys(step.node for step in plan.steps))

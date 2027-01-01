@@ -31,7 +31,8 @@ def write(worker: int) -> None:
             # No statement timeout: cancelling a wait for the synchronous standby reports a commit that exists only locally.
             connection.execute("INSERT INTO writes (id) VALUES (%s)", (number,))
             say(f"ack {number} {started:.3f} {time.time():.3f}")
-        except Exception:
+        except Exception as error:
+            say(f"failed {time.time():.3f} worker {worker}: {type(error).__name__} {str(error).strip()[:160]!r}")
             if connection is not None:
                 connection.close()
             connection = None

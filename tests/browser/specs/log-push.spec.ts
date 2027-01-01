@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { adminPassword, expectAccessible, settle, signIn, userPassword } from './helpers';
+import { adminPassword, expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
 // The Log push tab on a domain page: its destinations, their state, the add form, and the frontend rules.
 
@@ -13,7 +13,7 @@ async function openLogPush(page: import('@playwright/test').Page): Promise<void>
     // A click before the page is ready to react is lost, so it is repeated until the tab is open.
     const tab = page.getByRole('tab', { name: /Log push/ });
     await expect(async () => {
-        await tab.click();
+        await openTab(tab);
         await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 3000 });
     }).toPass({ timeout: 20000 });
     await settle(page);

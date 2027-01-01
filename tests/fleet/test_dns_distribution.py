@@ -42,6 +42,7 @@ def with_dns_services(repo: Path) -> None:
     (repo / "docker/pdns/pdns-lightning.conf").write_text(NODE_LIGHTNING, encoding="utf-8")
     (repo / "docker/lightning-stream").mkdir(exist_ok=True)
     (repo / "docker/lightning-stream/lightningstream.yaml").write_text("instance: ${LIGHTNING_STREAM_INSTANCE}\n", encoding="utf-8")
+    (repo / "docker/lightning-stream/healthcheck.sh").write_text("exit 0\n", encoding="utf-8")
 
 
 def fleet(store: FleetState) -> None:  # noqa: F811

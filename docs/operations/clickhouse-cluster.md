@@ -64,7 +64,7 @@ A cluster costs more: at least two ClickHouse servers, three Keeper hosts, a pri
 - With a [standby control node](set-up-control-plane-ha.md), monitoring must be `dedicated`.
 - Take a [backup](backup-and-recovery.md) first. The conversion keeps every row in place, and a backup is still the only answer to a lost disk on a single server.
 
-The Keeper protocol and the copying between replicas are not encrypted. The firewall admits only the named fleet hosts. Run them on a private network that you control, or turn the private network on: a pair without a trusted private path then uses an encrypted tunnel.
+The Keeper protocol and the copying between replicas are not encrypted. The firewall admits only the named fleet hosts. Turn the private network on with [encryption between hosts](node-connections.md#encrypt-data-between-hosts), which sends both through a tunnel, or run them on a private network that you control.
 
 ## Turn on telemetry through hubs
 

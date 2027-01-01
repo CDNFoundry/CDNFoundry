@@ -5,6 +5,7 @@ Run without arguments to write the page, or with --check to fail when it is out 
 """
 import json
 import pathlib
+import re
 import sys
 
 import yaml
@@ -32,10 +33,19 @@ that exist.
 - **Team** says who gets the alert: `platform`, `noc`, or `soc`.
 - **Fires after** is how long the condition must hold. "Immediately" means as soon
   as it is true.
+- **trial** after the severity marks a new alert that Grafana and Prometheus show
+  but nobody is notified of. See
+  [New alerts run on trial first](../operations/grafana.md#trial-alerts).
 - **Runbook** has the symptoms, the checks, and the fix.
 - **Dashboard** is the Grafana dashboard that shows the cause. See
   [Grafana by team](../operations/grafana-by-team.md).
 """
+
+
+def written(summary: object) -> str:
+    """One table cell. A label of the alert becomes its name in italics: the page generator would run the braces as code."""
+    text = re.sub(r"\{\{\s*\$labels\.(\w+)\s*\}\}", r"*\1*", " ".join(str(summary).split()))
+    return text.replace("|", "\\|")
 
 
 def runbook_link(url: str) -> str:
@@ -77,8 +87,8 @@ def render() -> str:
             annotations = rule["annotations"]
             dashboard = rule["labels"].get("dashboard", "")
             lines.append(
-                f"| `{rule['alert']}` | {rule['labels']['severity']} | {rule.get('for') or 'Immediately'} "
-                f"| {' '.join(str(annotations.get('summary', '')).split()).replace('|', chr(92) + '|')} "
+                f"| `{rule['alert']}` | {rule['labels']['severity']}{', trial' if rule['labels'].get('stage') == 'trial' else ''} | {rule.get('for') or 'Immediately'} "
+                f"| {written(annotations.get('summary', ''))} "
                 f"| {runbook_link(annotations.get('runbook_url', ''))} | {titles.get(dashboard, dashboard)} |"
             )
         lines.append("")

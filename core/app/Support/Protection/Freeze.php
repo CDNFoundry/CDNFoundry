@@ -45,7 +45,7 @@ final class Freeze
         'cdnf:control:guard', 'cdnf:control:manage', 'cdnf:control:observe', 'cdnf:control:republish', 'cdnf:control:status', 'cdnf:dns:nameserver-addresses',
         'cdnf:dns:repair-drift', 'cdnf:domains:dispatch-nameserver-checks', 'cdnf:domains:dispatch-registration-checks',
         'cdnf:edge:complete-placement-drains', 'cdnf:edge:dispatch-origin-checks', 'cdnf:edge:expire-origin-probes',
-        'cdnf:edge:promote-placements', 'cdnf:edge:reconcile-stale-placements', 'cdnf:health:publish', 'cdnf:horizon:check',
+        'cdnf:edge-identity:status', 'cdnf:edge:promote-placements', 'cdnf:edge:reconcile-stale-placements', 'cdnf:health:publish', 'cdnf:horizon:check',
         'cdnf:internet:run',
         'cdnf:log-exports:prune', 'cdnf:log-push:dispatch', 'cdnf:metrics:snapshot', 'cdnf:notifications:origin-errors',
         'cdnf:notifications:security-mitigations', 'cdnf:notifications:traffic-jumps', 'cdnf:platform:freeze',

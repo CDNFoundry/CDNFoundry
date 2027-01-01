@@ -482,7 +482,27 @@ def test_control_start_restricts_identity_ca_key_for_php_worker(store: FleetStat
     assert "-v" not in stop
     assert stat.S_IMODE((output / "control-1/stop.sh").stat().st_mode) == 0o700
     validate = (output / "control-1/validate.sh").read_text(encoding="utf-8")
-    assert 'test "$(stat -c \'%u:%g\' pki/edge-identity-ca.key)" = "0:82"' in validate
+    check = validate[validate.index("for identity_key in"):]
+    check = "set -eu\n" + check[:check.index("\ndone\n") + 6]
+    pki = tmp_path / "check/pki"
+    pki.mkdir(parents=True)
+    key, following = pki / "edge-identity-ca.key", pki / "edge-identity-next-ca.key"
+
+    def accepted() -> bool:
+        return subprocess.run(["sh", "-c", check], cwd=pki.parent, capture_output=True).returncode == 0
+
+    assert not accepted(), "the key must exist"
+    key.touch(0o600)
+    key.chmod(0o600)
+    assert accepted(), "the next key is there only during a replacement"
+    key.chmod(0o640)
+    assert not accepted(), "mode 640 only as root:82"
+    key.chmod(0o600)
+    following.touch()
+    following.chmod(0o644)
+    assert not accepted(), "the next key follows the same rule"
+    following.chmod(0o600)
+    assert accepted()
 
 
 def test_combined_node_starts_dns_before_edge_registration(store: FleetState, source_repo: Path, tmp_path: Path) -> None:
@@ -733,12 +753,14 @@ def test_cli_parser_exposes_all_commands_and_help() -> None:
     commands = {
         "setup",
         "web",
+        "identity-authority",
         "inventory",
         "database",
         "management-networks",
         "host-network",
         "peer-cache",
         "cache-tier",
+        "key-exchange",
         "watch",
         "public-key",
         "set-release",
@@ -1617,6 +1639,29 @@ def test_quick_starts_document_json_setup_mtls_and_remote_postgres() -> None:
     assert "set-secret --from-file" in multi_region
 
 
+def test_a_node_certificate_is_replaced_in_its_last_thirty_days_and_a_damaged_one_never(tmp_path: Path) -> None:
+    from cdnfoundry_fleet.certs import PKI
+    pki = PKI(tmp_path / "pki")
+    node = {"name": "pop-1", "hostname": "pop-1.ops.example.test", "public_ipv4": "192.0.2.10", "public_ipv6": None}
+    ca, certificate, key = pki.ensure_node_certificate(node)
+    first = certificate.read_bytes()
+    pki.ensure_node_certificate(node)
+    assert certificate.read_bytes() == first
+
+    subprocess.run(["openssl", "req", "-new", "-key", str(key), "-subj", "/CN=pop-1.ops.example.test", "-out", str(tmp_path / "pop.csr")], check=True, capture_output=True)
+    subprocess.run(["openssl", "x509", "-req", "-in", str(tmp_path / "pop.csr"), "-CA", str(ca), "-CAkey", str(pki.root / "edge-server-ca.key"),
+                    "-CAcreateserial", "-days", "20", "-out", str(certificate)], check=True, capture_output=True)
+    ending = certificate.read_bytes()
+    pki.ensure_node_certificate(node)
+    assert certificate.read_bytes() != ending
+    assert subprocess.run(["openssl", "x509", "-in", str(certificate), "-checkend", str(800 * 86400), "-noout"], capture_output=True).returncode == 0
+
+    certificate.write_text("damaged")
+    with pytest.raises(Exception):
+        pki.ensure_node_certificate(node)
+    assert certificate.read_text() == "damaged"
+
+
 def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater() -> None:
     root = Path(__file__).resolve().parents[2]
     compose_text = (root / "compose.prod.yml").read_text(encoding="utf-8")
@@ -1625,12 +1670,16 @@ def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater(
     assert "${" in compose_text
     # Only these optional settings may fall back to a documented default; everything else must come from the env file.
     optional_defaults = ("${CORS_ALLOWED_ORIGINS:-}", "${CONTENT_SECURITY_POLICY:-enforce}",
-                         "${EDGE_CELL_CPUS:-1}", "${EDGE_CELL_MEMORY:-512m}", "${EDGE_CACHE_MAX_SIZE:-}",
+                         "${EDGE_CELL_CPUS:-1}", "${EDGE_CELL_MEMORY:-512m}", "${EDGE_CACHE_MAX_SIZE:-}", "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", "${VECTOR_CPUS:-1.5}",
                          "${EDGE_AGENT_CPUS:-1}", "${EDGE_AGENT_MEMORY:-1g}", "${HORIZON_MEMORY:-3072m}", "${EDGE_GATEWAY_CPUS:-2}", "${EDGE_GATEWAY_MEMORY:-1g}", "${EDGE_USAGE_COUNTERS_DISABLED:-false}", "${UPLOAD_SCANNER_CPUS:-1}", "${UPLOAD_SCANNER_MEMORY:-3g}",
                          # Where the origin check worker listens. An environment file from before 2.12.0 has it empty.
                          "${EDGE_PROBE_SOCKET:-/run/probe/probe.sock}",
                          # The pinned scanner, which a component update replaces on its own.
                          "${CDNF_UPLOAD_SCANNER_IMAGE:-clamav/clamav@sha256:918b668d446b43590ab99ed418b987b38dd8785a938a8d6e15f6836961458a83}",
+                         # Set only while the edge identity authority is being replaced.
+                         "${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY:-/dev/null}", "${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE:-}", "${EDGE_IDENTITY_ISSUER:-current}",
+                         # Read by core only for the metric that says when it ends.
+                         "${EDGE_CONTROL_SERVER_CERTIFICATE:-/dev/null}",
                          # Regions a domain can choose; empty hides the choice.
                          "${EDGE_CACHE_TIER_REGIONS:-}",
                          # The dedicated usage database is optional: unset, usage stays on the control database.
@@ -2092,3 +2141,15 @@ def test_every_node_role_has_a_place_in_the_deploy_order() -> None:
     assert set(ROLE_ORDER) == ROLES
     nodes = {f"n-{role}": {"role": role, "enabled": True} for role in ROLES}
     assert sorted(order_nodes(nodes)) == sorted(nodes)
+
+
+def test_an_adopted_installation_keeps_the_key_its_edges_trust(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from cdnfoundry_fleet.cli import import_secret_env
+
+    store = FleetState(tmp_path / "state")
+    store.init({"operator_domain": "ops.example.test", "platform_domain": "cdn.example.test", "release": "v2.0.0", "acme_email": "acme@example.test"})
+    import_secret_env(store, "control-1", "control", {"APP_KEY": "base64:" + "A" * 43 + "="})
+    assert store.read_secret("artifact-signing-key") == store.read_secret("app-key")
+    assert "signing-key-rotation" in capsys.readouterr().err
+    import_secret_env(store, "control-1", "control", {"APP_KEY": "base64:" + "A" * 43 + "=", "EDGE_ARTIFACT_SIGNING_KEY": "b" * 64})
+    assert store.read_secret("artifact-signing-key") == "b" * 64 and capsys.readouterr().err == ""

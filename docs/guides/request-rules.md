@@ -122,7 +122,8 @@ an ordinary rule. Cache bypass presets precede the static-file cache preset.
 The [reference](../reference/request-rules.md#presets) lists all presets and
 their inputs.
 
-Only enable HSTS after HTTPS works for every hostname it covers. Do not combine
+For HSTS, prefer the [guided setting](tls.md#hsts) of the domain. It checks your certificates and grows in safe steps.
+A rule that sets the header wins over it. Do not combine
 opposing redirects, such as apex-to-www and www-to-apex.
 
 ## Rewrites, headers, and cache interactions

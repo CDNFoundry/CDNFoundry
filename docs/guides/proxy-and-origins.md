@@ -89,20 +89,78 @@ curl -X PUT "$CDNF_URL/api/domains/$DOMAIN_ID/dns/records/$RECORD_ID/origin" \
 </template>
 </DocTabs>
 
-::: warning Origin TLS verification is off by default
-A new origin stores `verify_tls: false`. HTTPS without verification encrypts the
-connection but does not authenticate the origin, so a network attacker between
-the edge and your server can impersonate or intercept it. Set `verify_tls` to
-`true` and give an `sni` your origin's certificate covers to turn verification
-on. An explicit value is always kept, an origin saved before this default keeps
-the behavior it had, and the scheduled health check follows the same setting.
-Destination checks apply in both modes. Only origin connections are affected:
-control, agent, ACME, telemetry, DNS and backup connections always verify.
+### Verify the origin certificate
+
+With verification on, the edge connects only to a server that proves it is yours: its certificate must be valid
+today, cover the TLS server name, and come from an authority the edges trust. Without it the connection is
+encrypted, but anyone who can sit between the edge and your server can pretend to be your server.
+
+**In the panel, a new HTTPS origin starts with verification on.** When you save it, one edge tests the certificate
+first. For example, you proxy `shop.example.com` to a server whose certificate is for `www.example.org`. The form
+stays open and says: *The certificate of your server is not for shop.example.com, it is for* `www.example.org`. No
+visitor has met an error.
+
+| The form says | Do this |
+| --- | --- |
+| The certificate expired | Renew it on the server |
+| The certificate is not valid yet | Correct the clock of the server, or wait for the start date |
+| The certificate is not for this name | Enter a name it covers as **TLS server name (SNI)**, or install one for this name |
+| It is not from an authority the edges trust | Install a certificate from a public authority, with its full chain. A self-signed certificate also shows this |
+
+Then save again: the form tests again. To use a self-signed certificate, turn **Verify origin TLS** off for that
+origin.
+
+- Only a certificate problem holds the form. When no edge can test, the server does not answer, or the answer
+  takes longer than 45 seconds, the origin is saved with the setting you chose.
+- An origin you saved earlier keeps its setting. To find the ones that are not verified, open the filter of the
+  **DNS records** list and choose **Origin certificate not verified**, which also shows their number. Run **Test
+  origin** on one, then open **Origin health**: **Certificate** says whether verification would pass.
+- Scheduled health checks and origin pools follow the same setting.
+
+::: warning The API keeps its default
+Without `verify_tls`, a new origin is stored with `verify_tls: false`, as before. The answer then carries a
+notice, and the same applies to each origin of a pool:
+
+```json
+"meta": {"notices": [{"code": "origin_certificate_not_verified",
+                      "message": "...", "fields": ["origin.verify_tls"]}]}
+```
+
+Send `verify_tls` as `true` or `false` and the notice goes away. The API does not wait for a certificate test, so
+run [Test the origin](#test-the-origin) after a change. The bulk record request stores the same default and
+gives no notice.
 :::
+
+Destination checks apply with verification on and off. Only origin connections have this setting: control, agent,
+ACME, telemetry, DNS and backup connections always verify.
 
 **Expected result:** the record shows as proxied. CDNFoundry raises the domain
 revision and queues an edge update. The control plane resolves and validates the
 destination before it saves, so an unsafe origin is refused at this step.
+
+### Key exchange of an origin {#origin-key-exchange}
+
+The edge and your server agree on a secret key at the start of each HTTPS connection. The edge offers two ways: the classic one that
+every server knows, and a post-quantum one that new servers know. **You do not need to do anything.** A server that only knows the
+classic one uses it.
+
+For example, your shop runs on a server from 2016. It answers with the classic key exchange, and visitors notice nothing. If an old
+firewall in front of it drops the longer first message, the edge connects again with the classic one by itself.
+
+| Key exchange | What the edge does |
+| --- | --- |
+| **Automatic** (the default) | Offers both and falls back to the classic one |
+| **Classic only** | Never offers the post-quantum one to this server |
+
+Choose **Classic only** when **Test origin** passes and visitors still see now and then a slow first request or a 502. In the panel,
+edit the record and set **Key exchange**. The backup origin has its own **Backup key exchange**, and each origin of a
+[pool](#origin-pools) has one. With the API, send `key_exchange`.
+
+After a test, **Origin health** can show **Key exchange: Classic only** with *Your server does not support the newer key exchange. The
+connection is still encrypted.* That is information, not an error. It goes away after the next test when the server was updated.
+
+An administrator can turn the post-quantum key exchange off for all origins of an edge. See
+[Post-quantum key exchange](../operations/key-exchange.md).
 
 ### Origin fields
 
@@ -113,7 +171,8 @@ destination before it saves, so an unsafe origin is refused at this step.
 | `port` | One of the [allowed ports](#allowed-origin-ports) |
 | `host_header` | Required. The `Host` value sent to the origin, up to 253 characters. On a [proxied wildcard](../reference/dns-records.md#proxied-wildcards), the record name `*.example.com` sends the name the visitor asked for |
 | `sni` | Required for verified HTTPS, up to 253 characters |
-| `verify_tls` | Verify the origin certificate chain, host name, dates and SNI when the scheme is HTTPS. Omitted on create it is `false`; omitted on update the stored value is kept |
+| `verify_tls` | Verify the origin certificate chain, host name, dates and SNI when the scheme is HTTPS. Omitted on create through the API it is `false`; omitted on update the stored value is kept |
+| `key_exchange` | `auto` (the default) or `classic`, for HTTPS. Omitted on update, the stored value is kept. Returned only when it is `classic`. See [Key exchange of an origin](#origin-key-exchange) |
 | `connect_timeout_ms` | 100 to 10,000 ms |
 | `response_timeout_ms` | 500 to 60,000 ms |
 | `retry_count` | 0 to 2 |
@@ -129,7 +188,7 @@ destination before it saves, so an unsafe origin is refused at this step.
 answer with. Visitors then reach that address directly. To return to an earlier
 origin instead, see [Deploy and roll back](#deploy-and-roll-back).
 
-## 2. Test the origin
+## 2. Test the origin {#test-the-origin}
 
 <DocTabs :labels="['Domain panel', 'API']">
 <template #tab-1>
@@ -235,6 +294,10 @@ How a test works:
   The response timeout covers the whole DNS, HTTP, and TLS operation.
 - HTTPS reports `tls_result=verified` only when certificate verification is on.
   Otherwise it reports `unverified`.
+- With verification on or off, an HTTPS test also reports what verification finds as `certificate`: `valid`,
+  `expired`, `not_yet_valid`, `wrong_name`, `unknown_issuer`, or `invalid`, with the end date and up to five names.
+- When the TLS handshake ends before a certificate was judged, the test connects once more with the classic key exchange only. If that
+  works, the result is healthy and carries `key_exchange=classic_only`. See [Key exchange of an origin](#origin-key-exchange).
 - Dispatch and delivery recheck permission, lifecycle, and configuration.
   Obsolete pending tasks are cancelled. Retries keep their recipients.
 - Delivery claims an exclusive lease of at most 60 seconds, bounded by the
@@ -540,7 +603,7 @@ after one origin failure.
 
 ## Proxy defaults
 
-Domain proxy settings cover: enablement, HTTPS redirect, HTTP versions (`1.1`,
+Domain proxy settings cover: enablement, HTTPS redirect, [HSTS](tls.md#hsts), HTTP versions (`1.1`,
 `2`), retry count, diagnostic headers, the [language of the error pages](#show-the-pages-in-the-language-of-a-country), and an
 optional maintenance response. Platform `proxy_defaults`
 fill any value the domain does not set. In the panel, choose **Proxy defaults** on
@@ -551,6 +614,24 @@ OpenResty strips hop-by-hop input and controls `Host`, SNI, and forwarded
 headers. It bounds request and response buffering, temporary storage, and origin
 connections. See [Cache and purge](cache.md) for cache admission and stale
 behavior.
+
+### Read the visitor's address at your origin {#visitor-address}
+
+Read the visitor's address from `X-Forwarded-For` or `Forwarded`. The edge writes both itself.
+
+Other proxies use other names for the same thing, such as `X-Real-IP`. The edge never sends those, and it removes them
+when a client does, because an origin that trusts one would believe any address the client writes. For example, a client
+sends `X-Real-IP: 10.0.0.1` to look like an internal machine. Your origin receives the request without that header and
+with the client's real address in `X-Forwarded-For`.
+
+Removed from every request: `X-Real-IP`, `X-Client-IP`, `Client-IP`, `X-Cluster-Client-IP`, `X-Original-Forwarded-For`,
+`X-Originating-IP`, `True-Client-IP`, `CF-Connecting-IP`, `CF-Connecting-IPv6`, and `Fastly-Client-IP`, and the edge's own
+[public headers](../reference/platform-settings.md#public-response-headers) such as `cdnf-ray`. Firewall and request
+rules can still match on what the client sent. If your application expects one of these names with a fixed value, a
+[request header rule](request-rules.md) can set it, except `X-Real-IP`, which is protected.
+
+If your domain sits behind another proxy of your own, that proxy must send the visitor in `X-Forwarded-For`, and you list
+its networks as trusted proxies.
 
 The cells serve HTTP/1.1 and HTTP/2 over TCP, and HTTP/3 only on a host where an
 operator turned it on ([HTTP/3](../operations/edge-host-network.md#http3)). An

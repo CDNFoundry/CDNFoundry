@@ -112,7 +112,7 @@ An origin that is down is therefore tried twice for a miss: by the tier host and
 
 ## Security between the hosts
 
-- The connection is HTTPS with TLS 1.3 and a certificate on **both** sides, from an authority that Fleet makes only for the tier. It uses the public addresses of the hosts; no tunnel is needed.
+- The connection is HTTPS with a certificate on **both** sides, from an authority that Fleet makes only for the tier. It uses TLS 1.3, or TLS 1.2 with forward secrecy and authenticated encryption when a network device in between does not let TLS 1.3 through. It uses the public addresses of the hosts; no tunnel is needed.
 - `firewall.sh` on a tier host admits the other edge hosts of the fleet on TCP `18611` to `18618` and drops everyone else.
 - The listener answers only `GET` and `HEAD` for a domain the cell holds. It never proxies to a name the request chooses.
 - When an edge host leaves the fleet, the next render replaces the authority. Redeploy every edge host after you remove one.

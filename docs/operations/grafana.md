@@ -178,7 +178,9 @@ that lacks one of these, or whose runbook section or dashboard does not exist.
   last week, a PoP whose traffic stops), security (WAF block spike, a request
   flood, cache abuse, emergency mode, DNS NXDOMAIN and response-limit floods,
   TLS handshake failures, failed-login bursts, an administrator signing in from
-  a new network), and propagation (purge, configuration, DNS serial).
+  a new network or without a second step, an edge identity that is refused or
+  used from a new address, an internal certificate that ends soon, and a change
+  in the share of TLS versions), and propagation (purge, configuration, DNS serial).
 - **Seven SLOs** have recording rules and multi-window burn-rate alerts: edge
   availability, 5xx ratio, edge latency, purge propagation, configuration
   propagation, DNS answer success, and telemetry delivery. A fast burn needs
@@ -196,6 +198,14 @@ that lacks one of these, or whose runbook section or dashboard does not exist.
 `CDNFoundryFailedOperations` counts failures inside a window
 (`operations.failed_operations_window_minutes`, 60 by default) and resolves when
 the window passes.
+
+### New alerts run on trial first {#trial-alerts}
+
+A new alert can be wrong about your platform. An alert with the label
+`stage: trial` is shown in Grafana, Prometheus, and Alertmanager and notifies
+nobody. Watch it for two weeks. Then remove the label from the rule in
+`docker/prometheus/`, and its team is notified like for any other alert. The
+[alert reference](../reference/alerts.md) marks the alerts that are on trial.
 
 ## Probes
 

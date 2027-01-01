@@ -61,6 +61,10 @@ x-core-env: &core-env
   FPM_LISTEN_ALIAS: core-fpm
   EDGE_IDENTITY_CA_PRIVATE_KEY: /run/secrets/edge-identity-ca.key
   EDGE_IDENTITY_CA_PRIVATE_KEY_PASSPHRASE: ${EDGE_IDENTITY_CA_PRIVATE_KEY_PASSPHRASE}
+  # Only while the identity authority is being replaced (docs/operations/identity-authority.md).
+  EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY: /run/secrets/edge-identity-next-ca.key
+  EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE: ${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE:-}
+  EDGE_IDENTITY_ISSUER: ${EDGE_IDENTITY_ISSUER:-current}
   CLICKHOUSE_URL: ${CLICKHOUSE_URL:?CLICKHOUSE_URL is required}
   CLICKHOUSE_DATABASE: cdnf
   CLICKHOUSE_USER: cdnf_reader
@@ -157,6 +161,7 @@ x-core: &core
   # Root only to prepare storage ownership and drop to www-data, so these four capabilities suffice.
   cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
   mem_limit: 1g
+  pids_limit: 256
   image: ${CDNF_CORE_IMAGE:?CDNF_CORE_IMAGE must be an immutable image reference}
   environment: *core-env
   depends_on:
@@ -189,6 +194,9 @@ x-core: &core
     # The fleet CA that signed the usage database's server certificate, used when USAGE_DB_HOST names a dedicated usage database.
     - ${USAGE_DB_CA_FILE:-./pki/edge-server-ca.crt}:/run/secrets/usage-db-ca.crt:ro
     - ${EDGE_IDENTITY_CA_PRIVATE_KEY:?EDGE_IDENTITY_CA_PRIVATE_KEY is required}:/run/secrets/edge-identity-ca.key:ro
+    - ${EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY:-/dev/null}:/run/secrets/edge-identity-next-ca.key:ro
+    # Only the public certificate, for the metric that says when it ends.
+    - ${EDGE_CONTROL_SERVER_CERTIFICATE:-/dev/null}:/run/secrets/edge-control-server.crt:ro
     - ${EDGE_PROXY_SECRET_FILE:?EDGE_PROXY_SECRET_FILE is required}:/run/secrets/edge-proxy-secret.conf:ro
     - ${METRICS_TOKEN_FILE:?METRICS_TOKEN_FILE is required}:/run/secrets/metrics-token:ro
     - ${RESTIC_PASSWORD_FILE}:/run/secrets/restic-password:ro
@@ -199,6 +207,7 @@ services:
     <<: *hardened
     cap_add: [NET_BIND_SERVICE]
     mem_limit: 256m
+    pids_limit: 512
     image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [control]
     environment:
@@ -223,6 +232,7 @@ services:
     <<: *hardened
     cap_add: [NET_BIND_SERVICE]
     mem_limit: 256m
+    pids_limit: 512
     image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [telemetry]
     environment:
@@ -314,13 +324,18 @@ services:
   web:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    user: "101:101"
     mem_limit: 256m
+    pids_limit: 512
+    read_only: true
+    tmpfs: ["/var/run:mode=1777"]
     image: ${CDNF_WEB_IMAGE:?CDNF_WEB_IMAGE must be an immutable image reference}
     profiles: [control, application]
     ports: ["${CONTROL_BIND}:8080"]
     depends_on:
       core: { condition: service_healthy }
+    # A download that is faster than its reader waits here, on disk.
+    volumes: [web-temp:/var/cache/nginx]
     networks: [control, fpm, ingress]
     restart: unless-stopped
     stop_signal: SIGQUIT
@@ -336,6 +351,7 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
     mem_limit: 256m
+    pids_limit: 512
     image: ${CDNF_EDGE_CONTROL_IMAGE:?CDNF_EDGE_CONTROL_IMAGE must be an immutable image reference}
     profiles: [control]
     ports: ["${EDGE_CONTROL_BIND}:8443"]
@@ -448,7 +464,10 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 2g
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp, /var/run]
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [control]
     environment:
       POSTGRES_DB: cdnf
@@ -470,6 +489,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 2g
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp, /var/run/postgresql]
     image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
     profiles: [database-member]
     command: [/opt/patroni/bin/patroni, /etc/patroni.yml]
@@ -494,7 +516,10 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 512m
-    image: quay.io/coreos/etcd:v3.6.11@sha256:6ae247c7666ceec554c51ba1f9bc8dd2212f975370dbd65710c9ca0e36ae1fff
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
+    image: quay.io/coreos/etcd:v3.6.18@sha256:e7cdad1d740f7bc56a7a7e74fcb25a69da77cf73794d9c196023c9d848fc084f
     profiles: [database-etcd]
     command: [/usr/local/bin/etcd]
     volumes: [etcd-data:/var/lib/etcd-data]
@@ -509,6 +534,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 256m
+    pids_limit: 256
     image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
     profiles: [database-router]
     command: [haproxy, -W, -db, -f, /etc/haproxy.cfg]
@@ -527,6 +553,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 256m
+    pids_limit: 64
     image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
     profiles: [db-pooler]
     command: [pgbouncer, /etc/pgbouncer/pgbouncer.ini]
@@ -550,6 +577,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 1g
+    pids_limit: 256
     cpus: 2
     image: ${CDNF_CONTROL_DB_IMAGE:?CDNF_CONTROL_DB_IMAGE must be an immutable image reference}
     profiles: [database-recovery]
@@ -576,7 +604,10 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 2g
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp, /var/run]
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [usage]
     environment:
       POSTGRES_DB: cdnfoundry_usage
@@ -602,7 +633,7 @@ services:
     read_only: true
     mem_limit: 1g
     pids_limit: 512
-    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    image: chrislusf/seaweedfs:4.60@sha256:0a796e4ce986c7ebe3993de8b356ef5c702fe113f18ce999b82f872170e98bae
     profiles: [object-store]
     command: [server, -dir=/data, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=1024, -volume.max=100, -filer, -s3, -s3.config=/run/secrets/object-store-s3.json]
     volumes: [object-store:/data, "${OBJECT_STORE_S3_CONFIG_FILE:?OBJECT_STORE_S3_CONFIG_FILE is required}:/run/secrets/object-store-s3.json:ro"]
@@ -628,7 +659,7 @@ services:
     read_only: true
     mem_limit: 2g
     pids_limit: 1024
-    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    image: chrislusf/seaweedfs:4.60@sha256:0a796e4ce986c7ebe3993de8b356ef5c702fe113f18ce999b82f872170e98bae
     profiles: [object-store-node]
     command:
       - server
@@ -673,6 +704,7 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 256m
+    pids_limit: 512
     image: caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [object-store-balancer]
     environment:
@@ -694,16 +726,22 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 1280m
-    image: valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff
+    pids_limit: 64
+    read_only: true
+    tmpfs: [/tmp]
+    image: valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
     profiles: [control]
     # Queues, sessions, and locks: persistent, and never evicted. The password comes from a mounted
     # configuration file, so it is not on the command line or in `docker inspect`.
     command: [valkey-server, /run/secrets/valkey.conf, --appendonly, "yes", --maxmemory, 1gb, --maxmemory-policy, noeviction]
-    volumes: [redis:/data, "${VALKEY_CONFIG_FILE:?VALKEY_CONFIG_FILE is required}:/run/secrets/valkey.conf:ro"]
+    volumes:
+      - redis:/data
+      - ${VALKEY_CONFIG_FILE:?VALKEY_CONFIG_FILE is required}:/run/secrets/valkey.conf:ro
+      - ./docker/valkey/healthcheck.sh:/healthcheck.sh:ro
     networks: [control]
     restart: unless-stopped
     healthcheck:
-      test: [CMD-SHELL, "REDISCLI_AUTH=$$(sed -n 's/^requirepass //p' /run/secrets/valkey.conf) valkey-cli ping | grep PONG"]
+      test: [CMD, sh, /healthcheck.sh]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -713,15 +751,20 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 768m
-    image: valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff
+    pids_limit: 64
+    read_only: true
+    tmpfs: [/tmp]
+    image: valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
     profiles: [control]
     # Application cache only: rebuildable, not persisted, and evicted least-recently-used when full.
     command: [valkey-server, /run/secrets/valkey.conf, --save, "", --appendonly, "no", --maxmemory, 512mb, --maxmemory-policy, allkeys-lru]
-    volumes: ["${VALKEY_CONFIG_FILE:?VALKEY_CONFIG_FILE is required}:/run/secrets/valkey.conf:ro"]
+    volumes:
+      - ${VALKEY_CONFIG_FILE:?VALKEY_CONFIG_FILE is required}:/run/secrets/valkey.conf:ro
+      - ./docker/valkey/healthcheck.sh:/healthcheck.sh:ro
     networks: [control]
     restart: unless-stopped
     healthcheck:
-      test: [CMD-SHELL, "REDISCLI_AUTH=$$(sed -n 's/^requirepass //p' /run/secrets/valkey.conf) valkey-cli ping | grep PONG"]
+      test: [CMD, sh, /healthcheck.sh]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -731,7 +774,10 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 1g
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    pids_limit: 512
+    read_only: true
+    tmpfs: [/tmp, /var/run]
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [control]
     environment:
       POSTGRES_DB: pdns
@@ -755,8 +801,12 @@ services:
   pdns-primary:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    # Hosts keep the configuration, which may hold credentials, readable for group 82 only.
+    group_add: ["82"]
     mem_limit: 512m
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp, "/run/pdns:uid=953,gid=953,mode=0700"]
     image: powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758
     entrypoint: [/usr/local/bin/pdns-production-start]
     command: [--disable-syslog, --daemon=no, --guardian=no]
@@ -790,8 +840,12 @@ services:
   pdns-auth:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID]
+    # Hosts keep the configuration, which may hold credentials, readable for group 82 only.
+    group_add: ["82"]
     mem_limit: 512m
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp, "/run/pdns:uid=953,gid=953,mode=0700"]
     image: powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758
     entrypoint: [/usr/local/bin/pdns-production-start]
     command: [--disable-syslog, --daemon=no, --guardian=no]
@@ -824,6 +878,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 1g
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
     image: ${CDNF_LIGHTNING_STREAM_IMAGE:?CDNF_LIGHTNING_STREAM_IMAGE must be an immutable image reference}
     command: [--config, /etc/lightningstream.yaml, --minimum-pid, "50", sync]
     init: true
@@ -840,6 +897,7 @@ services:
     volumes:
       - pdns-lmdb:/var/lib/powerdns-lmdb
       - ./docker/lightning-stream/lightningstream.yaml:/etc/lightningstream.yaml:ro
+      - ./docker/lightning-stream/healthcheck.sh:/healthcheck.sh:ro
       - ./secrets/dns-lightning-access-key:/run/secrets/dns-lightning-access-key:ro
       - ./secrets/dns-lightning-secret-key:/run/secrets/dns-lightning-secret-key:ro
       - ./pki/fleet-ca.crt:/etc/ssl/certs/fleet-ca.pem:ro
@@ -849,7 +907,7 @@ services:
     networks: [control, egress]
     restart: unless-stopped
     healthcheck:
-      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8500 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $$status == *' 200 '* ]]"]
+      test: [CMD, bash, /healthcheck.sh]
       interval: 10s
       timeout: 3s
       retries: 20
@@ -861,6 +919,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 1g
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
     image: ${CDNF_LIGHTNING_STREAM_IMAGE:?CDNF_LIGHTNING_STREAM_IMAGE must be an immutable image reference}
     command: [--config, /etc/lightningstream.yaml, --minimum-pid, "50", receive]
     init: true
@@ -877,6 +938,7 @@ services:
     volumes:
       - pdns-lmdb:/var/lib/powerdns-lmdb
       - ./docker/lightning-stream/lightningstream.yaml:/etc/lightningstream.yaml:ro
+      - ./docker/lightning-stream/healthcheck.sh:/healthcheck.sh:ro
       - ./secrets/dns-lightning-access-key:/run/secrets/dns-lightning-access-key:ro
       - ./secrets/dns-lightning-secret-key:/run/secrets/dns-lightning-secret-key:ro
       - ./pki/fleet-ca.crt:/etc/ssl/certs/fleet-ca.pem:ro
@@ -886,7 +948,7 @@ services:
     networks: [dns-private, egress]
     restart: unless-stopped
     healthcheck:
-      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8500 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $$status == *' 200 '* ]]"]
+      test: [CMD, bash, /healthcheck.sh]
       interval: 10s
       timeout: 3s
       retries: 20
@@ -895,7 +957,9 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 128m
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    pids_limit: 64
+    read_only: true
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [tools]
     command: [psql, -v, ON_ERROR_STOP=1, -h, pdns-db, -U, pdns, -d, pdns, -f, /migrations/2026_07_17_000001_add_powerdns_metadata_tables.sql]
     environment: { PGPASSWORD: "${PDNS_DB_PASSWORD}" }
@@ -908,8 +972,11 @@ services:
   dnsdist:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [NET_BIND_SERVICE, SETGID, SETUID]
+    cap_add: [NET_BIND_SERVICE]
     mem_limit: 512m
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
     image: powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23
     entrypoint: [/usr/local/bin/dnsdist]
     command: [--supervised, --disable-syslog]
@@ -941,7 +1008,11 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     mem_limit: 4g
-    image: clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720
+    pids_limit: 4096
+    read_only: true
+    # The entrypoint writes the first user into users.d at every start.
+    tmpfs: [/tmp, /etc/clickhouse-server/users.d]
+    image: clickhouse/clickhouse-server:26.8.83.3-alpine@sha256:d9e1f5e6bbf0d80d27a4a34387f446b822125645605b94d8f48c7dda29731be0
     profiles: [telemetry]
     environment:
       CLICKHOUSE_DB: cdnf
@@ -954,6 +1025,8 @@ services:
       CLICKHOUSE_ZONES_PASSWORD: ${CLICKHOUSE_ZONES_PASSWORD:?CLICKHOUSE_ZONES_PASSWORD is required}
     volumes:
       - clickhouse:/var/lib/clickhouse
+      # The server's own log files: on disk, because in memory they would count against the limit.
+      - clickhouse-logs:/var/log/clickhouse-server
       - ./docker/clickhouse/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
       - ./docker/clickhouse/config.d/prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro
       - ./docker/clickhouse/config.d/system-logs.xml:/etc/clickhouse-server/config.d/system-logs.xml:ro
@@ -974,7 +1047,10 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 256m
-    image: clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720
+    pids_limit: 1024
+    read_only: true
+    tmpfs: [/tmp]
+    image: clickhouse/clickhouse-server:26.8.83.3-alpine@sha256:d9e1f5e6bbf0d80d27a4a34387f446b822125645605b94d8f48c7dda29731be0
     profiles: [tools]
     entrypoint: [sh, /migrate.sh]
     environment:
@@ -992,6 +1068,16 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 512m
+    read_only: true
+    tmpfs: [/tmp]
+    # A request flood must not let telemetry take the CPU that serves visitors. Over the limit Vector falls behind and the
+    # log socket drops lines; the request counts come from the cells and stay exact.
+    cpus: ${VECTOR_CPUS:-1.5}
+    cpu_shares: 512
+    pids_limit: 128
+    deploy:
+      resources:
+        limits: { memory: 512m, cpus: "${VECTOR_CPUS:-1.5}", pids: 128 }
     image: timberio/vector:0.58.0-debian@sha256:1c1ea358c617ea0b23003d5af87f7a678b30f8f7096437e680380c47fc13d2d9
     profiles: [telemetry, dns, edge]
     environment:
@@ -1021,7 +1107,9 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 64m
-    image: busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
+    pids_limit: 32
+    read_only: true
+    image: busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
     profiles: [telemetry]
     # Loki's image has no shell or HTTP client, so this also supplies a static busybox for its health check.
     command: [sh, -c, "chown 10001:10001 /loki && cp /bin/busybox /tools/busybox && chmod 0555 /tools/busybox"]
@@ -1060,8 +1148,10 @@ services:
 
   docker-socket-proxy:
     logging: *bounded-logging
-    image: tecnativa/docker-socket-proxy:0.3.0@sha256:9e4b9e7517a6b660f2cc903a19b257b1852d5b3344794e3ea334ff00ae677ac2
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
     profiles: [logs]
+    # The image's own start writes a configuration file, which a read-only root file system refuses. Ours needs no values filled in.
+    entrypoint: [haproxy, -W, -db, -f, /usr/local/etc/haproxy/haproxy.cfg.template]
     environment:
       # Container listing, logs, and events are all the log collector reads. Everything else is refused.
       CONTAINERS: "1"
@@ -1081,7 +1171,8 @@ services:
       - ./docker/docker-socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     networks: [docker-api]
     restart: unless-stopped
-    tmpfs: [/run]
+    read_only: true
+    tmpfs: [/run, /tmp]
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     mem_limit: 64m
@@ -1136,7 +1227,10 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 1g
-    image: prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7
+    pids_limit: 256
+    read_only: true
+    tmpfs: [/tmp]
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
     profiles: [telemetry]
     group_add: ["82"]
     # Retention is explicit: it matches the typed telemetry.prometheus_retention_days default.
@@ -1172,13 +1266,13 @@ services:
     logging: *bounded-logging
     security_opt: [no-new-privileges:true]
     mem_limit: 256m
-    image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    pids_limit: 64
+    image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     profiles: [telemetry]
-    command:
-      - sh
-      - -ec
-      - if [ -f /plugins/grafana-clickhouse-datasource/plugin.json ]; then echo present; exit 0; fi; wget -qO /tmp/plugin.zip 'https://grafana.com/api/plugins/grafana-clickhouse-datasource/versions/4.21.3/download?os=linux&arch=amd64' && echo '53c0602214e7ca1af1733962779293587386b0b9a8c544ecead80b819e5f560b  /tmp/plugin.zip' | sha256sum -c - && unzip -q /tmp/plugin.zip -d /plugins && rm /tmp/plugin.zip
-    volumes: [grafana-plugins:/plugins]
+    command: [sh, /install.sh]
+    volumes:
+      - grafana-plugins:/plugins
+      - ./docker/grafana/install-clickhouse-plugin.sh:/install.sh:ro
     networks: [egress]
     restart: "no"
     read_only: true
@@ -1188,7 +1282,7 @@ services:
   grafana-control-db-provision:
     logging: *bounded-logging
     <<: *hardened
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
     profiles: [telemetry]
     environment:
       PGHOST: ${GRAFANA_POSTGRES_PROVISION_HOST}
@@ -1292,7 +1386,8 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 128m
-    image: python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5
+    pids_limit: 64
+    image: python:3.13-alpine3.24@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
     profiles: [telemetry]
     # Reconciles what file provisioning cannot hold: library panels, teams, folder permissions, team homes, and playlists.
     command: [python3, /bootstrap/bootstrap.py]
@@ -1322,7 +1417,8 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 128m
-    image: prom/node-exporter:v1.12.1@sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0
+    pids_limit: 128
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     profiles: [control, dns, edge, telemetry, application]
     command: [--path.procfs=/host/proc, --path.sysfs=/host/sys, --path.rootfs=/host/root, --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)]
     pid: host
@@ -1343,8 +1439,10 @@ services:
   blackbox:
     logging: *bounded-logging
     <<: *hardened
+    user: "65534:65534"
     mem_limit: 128m
-    image: prom/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc
+    pids_limit: 256
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
     profiles: [telemetry]
     command: [--config.file=/etc/blackbox/blackbox.yml]
     volumes:
@@ -1362,7 +1460,10 @@ services:
     logging: *bounded-logging
     <<: *hardened
     mem_limit: 128m
-    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    pids_limit: 128
+    read_only: true
+    tmpfs: [/tmp]
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     profiles: [telemetry]
     entrypoint: [/bin/sh, /usr/local/bin/alertmanager-start]
     # The webhook bearer token is root:82 mode 0640, the same group Prometheus joins to read it. Without the group every
@@ -1383,7 +1484,7 @@ services:
   cell-01: &cell-01
     <<: *edge-cell
     ports: ["127.0.0.1:18081:8081", "127.0.0.1:18444:8444", "127.0.0.1:19081:9080"]
-    environment: { EDGE_CELL_NAME: cell-01, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-01.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
+    environment: { EDGE_CELL_NAME: cell-01, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-01.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_WAF_SCORE_TIMEOUT_MS: "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
     volumes:
       - ${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro
       - ${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro
@@ -1400,7 +1501,7 @@ services:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18082:8081", "127.0.0.1:18445:8444", "127.0.0.1:19082:9080"]
-    environment: { EDGE_CELL_NAME: cell-02, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-02.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
+    environment: { EDGE_CELL_NAME: cell-02, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-02.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_WAF_SCORE_TIMEOUT_MS: "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
     volumes:
       - ${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro
       - ${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro
@@ -1417,48 +1518,47 @@ services:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18083:8081", "127.0.0.1:18446:8444", "127.0.0.1:19083:9080"]
-    environment: { EDGE_CELL_NAME: cell-03, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-03.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
+    environment: { EDGE_CELL_NAME: cell-03, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-03.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_WAF_SCORE_TIMEOUT_MS: "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
     volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-03-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-04:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18084:8081", "127.0.0.1:18447:8444", "127.0.0.1:19084:9080"]
-    environment: { EDGE_CELL_NAME: cell-04, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-04.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
+    environment: { EDGE_CELL_NAME: cell-04, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-04.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_WAF_SCORE_TIMEOUT_MS: "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
     volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-04-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-05:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18085:8081", "127.0.0.1:18448:8444", "127.0.0.1:19085:9080"]
-    environment: { EDGE_CELL_NAME: cell-05, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-05.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
+    environment: { EDGE_CELL_NAME: cell-05, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-05.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_WAF_SCORE_TIMEOUT_MS: "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
     volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-05-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-06:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18086:8081", "127.0.0.1:18449:8444", "127.0.0.1:19086:9080"]
-    environment: { EDGE_CELL_NAME: cell-06, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-06.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
+    environment: { EDGE_CELL_NAME: cell-06, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-06.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_WAF_SCORE_TIMEOUT_MS: "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
     volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-06-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-07:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18087:8081", "127.0.0.1:18450:8444", "127.0.0.1:19087:9080"]
-    environment: { EDGE_CELL_NAME: cell-07, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-07.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
+    environment: { EDGE_CELL_NAME: cell-07, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-07.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_WAF_SCORE_TIMEOUT_MS: "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
     volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-07-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   cell-08:
     logging: *bounded-logging
     <<: *edge-cell
     ports: ["127.0.0.1:18088:8081", "127.0.0.1:18451:8444", "127.0.0.1:19088:9080"]
-    environment: { EDGE_CELL_NAME: cell-08, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-08.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
+    environment: { EDGE_CELL_NAME: cell-08, EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS: "${EDGE_NETWORK_SUBNET:?EDGE_NETWORK_SUBNET is required}", EDGE_REQUIRE_MEMORY_TLS: "true", EDGE_RUNTIME_FILE: /var/lib/cdnfoundry/runtime/current/cell-08.json, EDGE_USAGE_COUNTERS_DISABLED: "${EDGE_USAGE_COUNTERS_DISABLED:-false}", EDGE_CACHE_MAX_SIZE: "${EDGE_CACHE_MAX_SIZE:-}", EDGE_WAF_SCORE_TIMEOUT_MS: "${EDGE_WAF_SCORE_TIMEOUT_MS:-}", EDGE_STATUS_TOKEN: "${EDGE_STATUS_TOKEN:?EDGE_STATUS_TOKEN is required}", GEOIP_DATABASE: /mmdb/GeoLite2-City.mmdb, GEOIP_ASN_DATABASE: /mmdb/GeoLite2-ASN.mmdb }
     volumes: [edge-runtime-memory:/var/lib/cdnfoundry/runtime:ro, edge-store-memory:/var/lib/cdnfoundry/store, mmdb:/mmdb:ro, cell-08-cache:/var/cache/nginx, upload-scanner-socket:/run/clamav:ro, "${EDGE_RUNTIME_TLS_CERTIFICATE:?EDGE_RUNTIME_TLS_CERTIFICATE is required}:/run/edge/tls.crt:ro", "${EDGE_RUNTIME_TLS_PRIVATE_KEY:?EDGE_RUNTIME_TLS_PRIVATE_KEY is required}:/run/edge/tls.key:ro"]
 
   edge-agent:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
     profiles: [edge]
     environment:
@@ -1543,7 +1643,6 @@ services:
   dns-agent:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
     profiles: [dns-agent]
     command: [--dns]
@@ -1589,7 +1688,6 @@ services:
   hub:
     logging: *bounded-logging
     <<: *hardened
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     image: ${CDNF_EDGE_AGENT_IMAGE:?CDNF_EDGE_AGENT_IMAGE must be an immutable image reference}
     profiles: [hub]
     command: [--hub]
@@ -1640,21 +1738,13 @@ services:
     image: ${CDNF_UPLOAD_SCANNER_IMAGE:-clamav/clamav@sha256:918b668d446b43590ab99ed418b987b38dd8785a938a8d6e15f6836961458a83}
     profiles: [upload-scanner]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
-    # Not the image's start script: it keeps running after clamd dies, so the restart policy would never act.
     init: true
-    entrypoint: [/bin/sh, -ec]
-    command:
-      - |
-        chown clamav:clamav /run/clamav && chown -R clamav:clamav /var/lib/clamav
-        rm -f /run/clamav/clamd.sock
-        # freshclam exits when the update server refuses it (403 with a cool-down), which would end every later update
-        # while the scanner stays healthy. It is started again each hour; it contacts nothing until its cool-down ends.
-        (while :; do freshclam --daemon --foreground --stdout --checks=1 --user=clamav || true; sleep 3600; done) &
-        exec clamd --foreground
+    entrypoint: [/bin/sh, /start.sh]
     volumes:
       - upload-scanner-socket:/run/clamav
       - upload-scanner-signatures:/var/lib/clamav
       - ./docker/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - ./docker/clamav/start.sh:/start.sh:ro
     networks:
       egress: {}
     restart: unless-stopped
@@ -1788,7 +1878,9 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 64m
-    image: alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    pids_limit: 32
+    read_only: true
+    image: alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     profiles: [edge]
     command: [chown, "10101:10101", /state]
     volumes: [edge-gateway-state:/state]
@@ -1799,6 +1891,8 @@ services:
     <<: *hardened
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     mem_limit: 1g
+    pids_limit: 64
+    read_only: true
     cpus: 1
     image: ${CDNF_MMDB_UPDATER_IMAGE:?CDNF_MMDB_UPDATER_IMAGE must be an immutable image reference}
     profiles: [control, dns, edge, application]
@@ -1816,7 +1910,8 @@ services:
       MMDB_ASN_DOWNLOAD_URL: ${MMDB_ASN_DOWNLOAD_URL}
       MMDB_ASN_EXPECTED_SHA256: ${MMDB_ASN_EXPECTED_SHA256}
       MMDB_ASN_CHECKSUM_URL: ${MMDB_ASN_CHECKSUM_URL}
-    volumes: [mmdb:/mmdb]
+    # Downloads are unpacked on disk: in memory they would count against the limit above.
+    volumes: [mmdb:/mmdb, mmdb-work:/tmp]
     networks: [edge]
     restart: unless-stopped
     healthcheck:
@@ -1901,6 +1996,9 @@ volumes:
   upload-scanner-signatures: {}
   edge-gateway-state: {}
   mmdb: {}
+  mmdb-work: {}
+  web-temp: {}
+  clickhouse-logs: {}
   cell-01-cache: {}
   cell-02-cache: {}
   cell-03-cache: {}

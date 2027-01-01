@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT / "tests/e2e"))
 import change_log_apply as base  # noqa: E402
 
 sh, wait, pinned = base.sh, base.wait, base.pinned
-NGINX_IMAGE = "nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7"
+NGINX_IMAGE = "nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"
 SPEAKER_BASE = "alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
 RUN = secrets.token_hex(4)
 SPEAKER_IMAGE = f"cdnf-e2e-route-speaker:{RUN}"

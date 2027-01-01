@@ -42,6 +42,11 @@ prepare_permissions() {
     chmod 0640 secrets/valkey.conf secrets/valkey-cache.conf
     chown 0:82 pki/edge-identity-ca.key docker/pdns/primary.conf secrets/metrics-token secrets/edge-proxy-secret.conf
     chmod 0640 pki/edge-identity-ca.key docker/pdns/primary.conf secrets/metrics-token secrets/edge-proxy-secret.conf
+    # Present only while the identity authority is being replaced.
+    if [ -e pki/edge-identity-next-ca.key ]; then
+        chown 0:82 pki/edge-identity-next-ca.key
+        chmod 0640 pki/edge-identity-next-ca.key
+    fi
 }
 
 replication_password() { cat secrets/replication-password; }

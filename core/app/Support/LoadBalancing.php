@@ -36,7 +36,7 @@ final class LoadBalancing
     {
         self::requireEnabled();
         // Resolves every origin name before the domain is locked.
-        $data = OriginPoolData::validate($input);
+        $data = OriginPoolData::validate($input, $pool?->origins->pluck('endpoint')->all() ?? []);
 
         return DB::transaction(function () use ($domain, $pool, $data, $actor, $ipAddress): array {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);

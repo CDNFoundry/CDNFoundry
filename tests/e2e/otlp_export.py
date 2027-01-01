@@ -23,7 +23,7 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 RUN = f"cdnf-otlp-{secrets.token_hex(4)}"
-CLICKHOUSE = "clickhouse/clickhouse-server:26.8.7.19-alpine@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720"
+CLICKHOUSE = "clickhouse/clickhouse-server:26.8.83.3-alpine@sha256:d9e1f5e6bbf0d80d27a4a34387f446b822125645605b94d8f48c7dda29731be0"
 COLLECTOR = "otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83"
 DEVELOPMENT_CORE = "cdnfoundry-dev-core:latest"
 VENDOR = os.environ.get("CDNF_VENDOR_VOLUME", "cdnfoundry-dev_core-vendor")

@@ -40,6 +40,10 @@ RULES: tuple[tuple[str, str, tuple[str, ...], str, str, str, str, str], ...] = (
     ("docker/grafana/dashboards/", "grafana dashboards", ("grafana",), "file", "Grafana's provisioning watcher reads changed dashboards", "No interruption", "The dashboard is read back through the Grafana API", "The previous file is restored"),
     ("docker/grafana/provisioning/", "grafana provisioning", ("grafana",), "file", "Grafana's provisioning watcher reads changed provisioning files", "No interruption", "The provisioned object is read back through the Grafana API", "The previous file is restored"),
     ("docker/grafana/postgres/", "grafana control database provisioning", ("grafana-control-db-provision",), "restart", "The one-shot provisioning runs again; it is idempotent", "No interruption of Grafana or of the control database", "The provisioning container exits zero", "The previous file is restored and the provisioning run again"),
+    ("docker/grafana/install-clickhouse-plugin.sh", "grafana plugin installer", ("grafana-plugins-init",), "restart", "The one-shot installer runs again; it is idempotent", "No interruption of Grafana", "The installer exits zero", "The previous file is restored and the installer runs again"),
+    ("docker/valkey/", "valkey health check", ("redis", "cache"), "file", "Docker runs the script again at the next check", "No interruption", "The container health check", "The previous file is restored"),
+    ("docker/lightning-stream/healthcheck.sh", "lightning stream health check", ("pdns-lightning-primary", "pdns-lightning-node"), "file", "Docker runs the script again at the next check", "No interruption", "The container health check", "The previous file is restored"),
+    ("docker/clamav/", "upload scanner files", ("upload-scanner",), "restart", "The scanner reads its files at start", "Uploads follow the domain's choice for an unavailable scanner while it starts; serving is not affected", "The scanner health check", "The previous file is restored and the scanner restarted"),
     ("docker/grafana/", "grafana bootstrap", ("grafana-bootstrap",), "restart", "The continuous bootstrap reconciler restarts and applies library panels and access settings; it is idempotent", "No interruption of Grafana", "The bootstrap health check confirms successful reconciliation", "The previous file is restored and the bootstrap restarted"),
     ("docker/alertmanager/start.sh", "alertmanager start script", ("alertmanager",), "restart", "The start script runs once at start", "Alert delivery pauses for a few seconds; Prometheus keeps firing and resends", "Alertmanager health after the restart", "The previous file is restored and Alertmanager restarted"),
     ("docker/alertmanager/", "alertmanager configuration", ("alertmanager",), "reload", "Alertmanager reloads its configuration on SIGHUP", "No interruption", "amtool check-config, then reload, then Alertmanager reports its last reload as successful", "The previous file is restored and reloaded"),
@@ -53,6 +57,8 @@ RULES: tuple[tuple[str, str, tuple[str, ...], str, str, str, str, str], ...] = (
     ("docker/pdns/", "powerdns files", ("pdns-auth", "pdns-primary"), "restart", "PowerDNS reads its configuration at start", "One DNS node at a time; the other nodes keep answering", "pdns control and a query after the restart", "The previous file is restored"),
     ("docker/postgres/pdns-migrations/", "powerdns migrations", ("pdns-migrate",), "restart", "The one-shot migration runs again; every migration is idempotent", "No interruption of PowerDNS", "The migration container exits zero", "The previous file is restored; a migration is never undone"),
     ("docker/postgres/", "database files", ("pdns-db",), "recreate", "A database change is never a side effect of another change", "The database restarts; the control plane is unavailable for writes", "The database health gate", "Restore the previous file; the volume is untouched"),
+    # The application and the identity listener read the authorities at start. Hosts need no action: their agents get the list, signed, from the control plane.
+    ("pki/edge-identity-ca.crt", "edge identity authorities", ("core", "octane", "horizon", "scheduler", "edge-control"), "restart", "The authorities are read when the service starts", "The panels and the agents' connection pause for a few seconds; serving is not affected", "The health checks of the restarted services", "The previous file is restored and the services restarted"),
     ("pki/", "node certificates", (), "node", "Node certificate material is read by several services", "Services that read it restart", "Node gate", "The previous bundle"),
     ("tls/", "tls material", (), "node", "TLS material is read by several services", "Services that read it restart", "Node gate", "The previous bundle"),
     ("secrets/", "secrets", (), "node", "Secret files are read by several services", "Services that read them restart", "Node gate", "The previous bundle"),
@@ -63,7 +69,7 @@ RULES: tuple[tuple[str, str, tuple[str, ...], str, str, str, str, str], ...] = (
     ("validate.sh", "node scripts", (), "none", "Operator scripts run on the next activation; nothing reads them while running", "None", "None", "None"),
     ("prepare-dns.sh", "node scripts", (), "none", "Operator scripts run on the next activation; nothing reads them while running", "None", "None", "None"),
 )
-ONE_SHOT = frozenset({"migrate", "pdns-migrate", "clickhouse-migrate", "grafana-control-db-provision"})
+ONE_SHOT = frozenset({"migrate", "pdns-migrate", "clickhouse-migrate", "grafana-control-db-provision", "grafana-plugins-init"})
 SPECIAL = {"compose.yml", ".env.prod"}
 
 

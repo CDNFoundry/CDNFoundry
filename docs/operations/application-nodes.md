@@ -33,8 +33,8 @@ Every node runs the same release. An application node reaches PostgreSQL, Valkey
 
 Fleet chooses those addresses when the [private network](node-connections.md) is on: add the node with its role and public address, and leave the private address out. With it off, you enter a private address for the control node and for each application node.
 
-::: warning A private network is not encrypted by CDNFoundry
-Traffic between the gateway and an application node, and between an application node and the databases, is plain TCP and HTTP. On a private path, use a network that you trust. A tunnel is encrypted. Fleet refuses an entered address that is not private.
+::: warning A private path is not encrypted unless you turn it on
+Traffic between the gateway and an application node, and between an application node and the databases, is plain TCP and HTTP. [Encrypt data between hosts](node-connections.md#encrypt-data-between-hosts) sends it through a tunnel. Without that, use a network that you trust. Fleet refuses an entered address that is not private.
 :::
 
 ## How requests are spread

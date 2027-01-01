@@ -34,6 +34,7 @@ Route::prefix('edge/v1')->middleware(['api', 'control.epoch'])->group(function (
     });
     // Every enrolled host follows the control nodes; a DNS node follows nothing else of the change log.
     Route::get('/control-addresses', [EdgeAgentController::class, 'controlAddresses'])->middleware(['edge.auth', 'throttle:change-log-delivery']);
+    Route::get('/identity-authorities', [EdgeAgentController::class, 'identityAuthorities'])->middleware(['edge.auth', 'throttle:change-log-delivery']);
     // Zone transfers: a PoP with DNS, or a DNS-only node, reads the transfer settings and the changed zones.
     Route::middleware(['edge.auth', 'edge.serving:pop,dns', 'throttle:edge-agent'])->group(function (): void {
         Route::get('/dns/transfer', [EdgeAgentController::class, 'dnsTransfer']);

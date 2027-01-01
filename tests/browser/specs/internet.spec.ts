@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, animationsFinished, expectAccessible, settle, signIn } from './helpers';
+import { adminPassword, animationsFinished, expectAccessible, openTab, settle, signIn } from './helpers';
 import { internetAnswer, internetOff, internetOn, internetReset } from './internet-fixture';
 import { measureTabs } from './sideways';
 
@@ -44,7 +44,7 @@ test('a target shows its measurements, routes, changes and incidents', async ({ 
     await expect(page.locator('main')).toContainText('Did not answer');
     await expectAccessible(page);
     await expect(page).toHaveScreenshot('admin-internet-target.png', { fullPage: true });
-    await page.getByRole('tab', { name: /^Routing$/ }).click();
+    await openTab(page.getByRole('tab', { name: /^Routing$/ }));
     await page.getByTestId('internet-route-details').first().click();
     await expect(page.getByTestId('internet-route-detail')).toBeVisible();
     await sheet(page, 'admin-internet-route.png');
@@ -73,6 +73,8 @@ test('a target is added, refused and removed', async ({ page }) => {
 async function formSheet(page: Page): Promise<void> {
     await animationsFinished(page);
     await expectAccessible(page);
+    // Playwright scrolls the sheet when its click is briefly covered, which a reader's click never does. The picture starts at the top.
+    await page.locator('.fi-modal-window:visible').evaluate((sheet) => [sheet, ...sheet.querySelectorAll('*')].forEach((element) => { element.scrollTop = 0; }));
     await expect(page).toHaveScreenshot('admin-internet-target-form.png');
 }
 

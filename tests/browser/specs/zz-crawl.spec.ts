@@ -1,7 +1,7 @@
 // Named to run last. It clicks every action that runs at once, such as Reconcile, which changes the seeded domains and
 // would break the specs that expect the seeded state.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { adminPassword, settle, signIn, userPassword } from './helpers';
+import { adminPassword, openTab, settle, signIn, userPassword } from './helpers';
 
 /*
  * Crawls every link in each panel's sidebar and the first record of every list, then opens every action on each page:
@@ -187,7 +187,7 @@ async function exerciseActions(page: Page, path: string, problems: Problem[]): P
     const tabLabels = (await tabs.allInnerTexts()).map((text) => text.trim().split('\n')[0]).filter(Boolean);
     for (const label of [...new Set(tabLabels)]) {
         const tab = page.locator('[role=tab]:visible, .fi-tabs-item:visible', { hasText: label }).first();
-        await tab.click({ timeout: 5_000 }).catch((error) => problems.push(`${path}: tab "${label}" failed: ${String(error).split('\n')[0]}`));
+        await openTab(tab, 5_000).catch((error) => problems.push(`${path}: tab "${label}" failed: ${String(error).split('\n')[0]}`));
         await page.waitForLoadState('networkidle');
     }
 }

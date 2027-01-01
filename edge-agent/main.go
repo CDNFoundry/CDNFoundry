@@ -23,6 +23,7 @@ import (
 	mathrand "math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"os"
@@ -33,11 +34,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
-var version = "2.12.0"
+var version = "2.15.0"
 
 const (
 	generationMismatchGrace       = 15 * time.Second
@@ -133,6 +135,8 @@ type client struct {
 	renewalRetryAt                     time.Time
 	controlRoute                       controlState
 	controlLoaded                      bool
+	authorities                        *identityAuthorities
+	authoritiesLoaded                  bool
 	controlDialed                      string
 	seedAddresses                      []string
 	telemetryURL                       string
@@ -173,6 +177,9 @@ func main() {
 			fatal(err)
 		}
 		return
+	}
+	if err := validateKeyExchange(); err != nil {
+		fatal(err)
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--origin-probe-worker" {
 		if err := runProbeWorker(env("EDGE_PROBE_SOCKET", "")); err != nil {
@@ -411,7 +418,7 @@ func (c *client) configureServerTrust(path string) error {
 		return errors.New("EDGE_CONTROL_CA_CERTIFICATE contains no certificates")
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12, CurvePreferences: internalGroups()}
 	c.http.Transport = transport
 	return nil
 }
@@ -466,6 +473,7 @@ type edgeTask struct {
 			SNI               string `json:"sni"`
 			Port              int    `json:"port"`
 			VerifyTLS         bool   `json:"verify_tls"`
+			KeyExchange       string `json:"key_exchange"`
 			ConnectTimeoutMS  int    `json:"connect_timeout_ms"`
 			ResponseTimeoutMS int    `json:"response_timeout_ms"`
 			HealthCheck       *struct {
@@ -915,34 +923,55 @@ func runOriginTest(task edgeTask) (result map[string]any) {
 		result["failure_reason"] = "dns_resolution_failed"
 		return result
 	}
-	transport := &http.Transport{
-		DisableKeepAlives:      true,
-		MaxResponseHeaderBytes: 64 * 1024,
-		TLSHandshakeTimeout:    connectTimeout,
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, "tcp", net.JoinHostPort(address, strconv.Itoa(origin.Port)))
-		},
-		TLSClientConfig: &tls.Config{ServerName: first(origin.SNI, origin.HostHeader), InsecureSkipVerify: !origin.VerifyTLS, MinVersion: tls.VersionTLS12},
-	}
 	path := "/"
 	if origin.HealthCheck != nil && strings.HasPrefix(origin.HealthCheck.Path, "/") {
 		path = origin.HealthCheck.Path
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", origin.Scheme+"://"+net.JoinHostPort(origin.Host, strconv.Itoa(origin.Port))+path, nil)
-	if err == nil {
+	// One request over a connection of its own. The second value is how the TLS handshake ended.
+	request := func(groups []tls.CurveID) (error, error) {
+		var handshake atomic.Pointer[error]
+		transport := &http.Transport{
+			DisableKeepAlives:      true,
+			MaxResponseHeaderBytes: 64 * 1024,
+			TLSHandshakeTimeout:    connectTimeout,
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, "tcp", net.JoinHostPort(address, strconv.Itoa(origin.Port)))
+			},
+			TLSClientConfig: &tls.Config{ServerName: first(origin.SNI, origin.HostHeader), InsecureSkipVerify: !origin.VerifyTLS, MinVersion: tls.VersionTLS12, CurvePreferences: groups},
+		}
+		traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{TLSHandshakeDone: func(_ tls.ConnectionState, err error) { handshake.Store(&err) }})
+		req, err := http.NewRequestWithContext(traced, "GET", origin.Scheme+"://"+net.JoinHostPort(origin.Host, strconv.Itoa(origin.Port))+path, nil)
+		if err != nil {
+			return err, nil
+		}
 		req.Host = origin.HostHeader
 		client := &http.Client{Transport: transport, Timeout: responseTimeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-		var response *http.Response
-		response, err = client.Do(req)
+		response, err := client.Do(req)
 		if response != nil {
 			result["http_status"] = response.StatusCode
 			_ = response.Body.Close()
+			if response.TLS != nil {
+				describeCertificate(result, response.TLS.PeerCertificates, first(origin.SNI, origin.HostHeader), time.Now())
+			}
 			if response.StatusCode >= 200 && response.StatusCode < 400 {
 				result["status"] = "healthy"
 				result["failure_reason"] = nil
 			} else {
 				result["failure_reason"] = "http_status_unhealthy"
 			}
+		}
+		if ended := handshake.Load(); ended != nil {
+			return err, *ended
+		}
+		return err, nil
+	}
+	groups := groupsForOrigin(origin.KeyExchange)
+	err, handshake := request(groups)
+	if err != nil && groups == nil && smallerHelloMayHelp(handshake) && ctx.Err() == nil {
+		// The cells fall back to the classic groups for such an origin, so the test does too, and says so.
+		if again, _ := request(classicGroups); again == nil {
+			err = nil
+			result["key_exchange"] = "classic_only"
 		}
 	}
 	result["resolved_address"] = address
@@ -956,6 +985,10 @@ func runOriginTest(task edgeTask) (result map[string]any) {
 		}
 	}
 	if err != nil {
+		var refused *tls.CertificateVerificationError
+		if errors.As(err, &refused) {
+			describeCertificate(result, refused.UnverifiedCertificates, first(origin.SNI, origin.HostHeader), time.Now())
+		}
 		if timeout, ok := err.(net.Error); ok && timeout.Timeout() {
 			result["failure_reason"] = "connect_timeout"
 		} else if origin.Scheme == "https" {
@@ -1162,6 +1195,7 @@ func (c *client) configureMutualTLS() error {
 		transport.TLSClientConfig = transport.TLSClientConfig.Clone()
 	}
 	transport.TLSClientConfig.Certificates = []tls.Certificate{certificate}
+	transport.TLSClientConfig.CurvePreferences = internalGroups()
 	transport.DialContext = dialControl(&net.Dialer{Timeout: controlDialTimeout, KeepAlive: 30 * time.Second})
 	if previous, ok := c.http.Transport.(*http.Transport); ok {
 		// Connections opened with the previous certificate must not outlive it.
@@ -1179,6 +1213,7 @@ func (c *client) sync() error {
 		}
 	}
 	c.syncControlAddresses()
+	c.syncIdentityAuthorities()
 	policyChanged, err := c.syncOriginPolicy()
 	if err != nil {
 		return err

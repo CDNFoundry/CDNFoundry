@@ -63,6 +63,7 @@ use App\Support\SecurityAlertData;
 use App\Support\SecurityConfig;
 use App\Support\SecurityRuleData;
 use App\Support\SensitiveDataCheckData;
+use App\Support\StrictTransport;
 use App\Support\ThreatLists\ListedNetworks;
 use App\Support\UploadedCertificate;
 use App\Support\VirtualPatches;
@@ -252,7 +253,8 @@ class ViewDomain extends ViewRecord
             ])->fillForm(fn (): array => ['mode' => $this->record->tls_mode])
                 ->action(function (array $data): void {
                     DB::transaction(function () use ($data): void {
-                        $domain = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
+                        $domain = Domain::query()->lockForUpdate()->findOrFail($this->domain()->id);
+                        StrictTransport::refuseWithoutTls($domain, $data['mode'], 'mountedActions.0.data.mode');
                         $certificateId = $data['mode'] === 'custom'
                             ? $domain->tlsCertificates()->where('kind', 'custom')->where('status', 'active')->where('expires_at', '>', now())->latest('activated_at')->value('id')
                             : ($data['mode'] === 'managed' ? $domain->tlsCertificates()->where('kind', 'managed')->where('status', 'active')->where('expires_at', '>', now())->latest('activated_at')->value('id') : $domain->active_tls_certificate_id);
@@ -487,18 +489,24 @@ class ViewDomain extends ViewRecord
                     ->options(['inherit' => 'Inherit the platform default', 'enabled' => 'On', 'disabled' => 'Off'])->native(false)->selectablePlaceholder(false)->required()->default('inherit'),
                 Select::make('page_language')->label(FilamentHelp::label('Language of error pages', 'For the pages the edge writes itself, such as 403 and 503, and for the browser check. The country comes from the visitor\'s address. Inherit follows the platform default.'))
                     ->options(['inherit' => 'Inherit the platform default', 'english' => 'English', 'country' => 'Language of the visitor\'s country'])->native(false)->selectablePlaceholder(false)->required()->default('inherit'),
+                Select::make('hsts')->label(FilamentHelp::label('HTTPS only (HSTS)', 'Browsers remember for this long to use only HTTPS for the domain. Go one step at a time. It needs the redirect above and a valid certificate for every proxied hostname.'))
+                    ->options(StrictTransport::STEPS)->native(false)->selectablePlaceholder(false)->required()->default('off')->live(),
+                Toggle::make('hsts_subdomains')->label('Include every subdomain')
+                    ->helperText('Also covers names that are not on this platform. One without HTTPS can no longer be opened.')->visible(fn (Get $get): bool => $get('hsts') !== 'off'),
             ])->fillForm(function (): array {
                 return [...(is_array($this->record->proxy_settings) ? $this->record->proxy_settings : ReconcileEdgeDomain::defaults()), 'diagnostics' => $this->record->proxy_settings['diagnostics'] ?? 'inherit',
-                    'page_language' => $this->record->proxy_settings['page_language'] ?? 'inherit'];
+                    'page_language' => $this->record->proxy_settings['page_language'] ?? 'inherit',
+                    'hsts' => StrictTransport::step($this->domain()->proxy_settings), 'hsts_subdomains' => $this->domain()->proxy_settings['hsts_subdomains'] ?? false];
             })->action(function (array $data): void {
                 $settings = [
                     'enabled' => (bool) $data['enabled'], 'redirect_https' => (bool) $data['redirect_https'],
                     'http_versions' => array_values($data['http_versions']), 'retry_count' => (int) $data['retry_count'], 'diagnostics' => $data['diagnostics'],
-                    'page_language' => $data['page_language'],
+                    'page_language' => $data['page_language'], 'hsts' => $data['hsts'], 'hsts_subdomains' => (bool) ($data['hsts_subdomains'] ?? false),
                     'maintenance' => $this->record->proxy_settings['maintenance'] ?? null,
                 ];
                 DB::transaction(function () use ($settings): void {
-                    $domain = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
+                    $domain = Domain::query()->lockForUpdate()->findOrFail($this->domain()->id);
+                    $settings = StrictTransport::apply($domain, $settings, 'mountedActions.0.data.');
                     $domain->update(['proxy_settings' => $settings, 'revision' => $domain->revision + 1]);
                     AuditLog::record(auth()->user(), 'proxy.defaults_updated', $domain, ['revision' => $domain->revision], request()->ip());
                 });
@@ -540,7 +548,7 @@ class ViewDomain extends ViewRecord
                     ->minValue($field === 'origin_retry_limit' ? 0 : 1)
                     ->maxValue(fn (Get $get): int => SecurityConfig::ceilingLimits((string) $get('profile'))[$field])
                     ->disabled(fn (Get $get): bool => $get('profile') !== SecurityConfig::MANUAL_PROFILE)->dehydrated()->required())->all(),
-            ])->fillForm(fn (): array => $this->record->security_settings ?? SecurityConfig::defaults())
+            ])->fillForm(fn (): array => SecurityConfig::settings($this->domain()))
                 ->action(function (array $data): void {
                     $settings = SecurityConfig::validateSettings($data);
                     DB::transaction(function () use ($settings): void {
@@ -867,7 +875,7 @@ class ViewDomain extends ViewRecord
                 ->action(function (array $data): void {
                     app(ClientSecurityController::class)->update(request()->merge($data), $this->record);
                     $this->record->refresh();
-                    Notification::make()->success()->title('Client-side security saved')->body('Scripts appear in the Scripts and connections tab once browsers report them.')->send();
+                    Notification::make()->success()->title('Client-side security saved')->body('Scripts appear in the Scripts tab once browsers report them.')->send();
                 }),
             Action::make('reputationSharing')->label('Platform reputation')->icon('phosphor-shield-check')->extraAttributes(['data-testid' => 'reputation-sharing-action'])
                 ->modalHeading('Share client signals with platform reputation')
@@ -933,10 +941,10 @@ class ViewDomain extends ViewRecord
                 ->action(fn () => $this->changeMaintenance(null)),
             Action::make('quarantineSecurity')->icon('phosphor-prohibit')->label('Quarantine domain')->color('danger')->requiresConfirmation()
                 ->visible(fn (): bool => auth()->user()?->isAdmin() === true && $this->record->security_state !== 'quarantined' && $this->record->dnsRecords()->where('mode', 'proxied')->exists())
-                ->action(fn () => $this->changeSecurityState('quarantined', EdgePool::query()->where('enabled', true)->where('withdrawn', false)->where('kind', 'quarantine')->orderBy('id')->firstOrFail())),
+                ->action(fn () => $this->changeSecurityState('quarantined', 'quarantine')),
             Action::make('returnSecurityToNormal')->icon('phosphor-shield-check')->label('Return to normal')->color('success')->requiresConfirmation()
                 ->visible(fn (): bool => auth()->user()?->isAdmin() === true && in_array($this->record->security_state, ['restricted', 'quarantined'], true))
-                ->action(fn () => $this->changeSecurityState('recovering', EdgePool::query()->where('enabled', true)->where('withdrawn', false)->where('kind', 'shared')->orderBy('id')->firstOrFail())),
+                ->action(fn () => $this->changeSecurityState('recovering', 'shared')),
             Action::make('rollbackProxy')->icon('phosphor-arrow-counter-clockwise')->label('Rollback proxy revision')->color('warning')->requiresConfirmation()->schema([
                 Select::make('revision')->label(FilamentHelp::label('Revision', 'An earlier validated configuration. Rolling back saves it again as a new revision; nothing is lost.'))->placeholder('Choose a revision')->options(fn (): array => EdgeRevision::query()->where('domain_id', $this->record->id)->where('status', 'validated')->where('revision', '<', $this->record->revision)->latest('revision')->limit(50)->get()
                     ->mapWithKeys(fn (EdgeRevision $revision): array => [$revision->revision => "#{$revision->revision} · {$revision->created_at->copy()->setTimezone(app(PlatformSettings::class)->displayTimezone())->format('Y-m-d H:i:s')}"])->all())->required(),
@@ -1178,24 +1186,28 @@ class ViewDomain extends ViewRecord
             })];
     }
 
-    private function changeSecurityState(string $state, ?EdgePool $pool): void
+    private function changeSecurityState(string $state, string $poolKind): void
     {
+        $pool = EdgePool::serving($poolKind);
+        if ($pool === null) {
+            Notification::make()->danger()->title('Nothing was changed')->body(EdgePool::noneServing($poolKind))->send();
+
+            return;
+        }
         DB::transaction(function () use ($pool, $state): void {
             $domain = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
             $domain->update(['security_state' => $state, 'security_state_changed_at' => now(), 'revision' => $domain->revision + 1]);
-            if ($pool !== null) {
-                DomainEdgePlacement::query()->updateOrCreate(['domain_id' => $domain->id], [
-                    'target_pool_id' => $pool->id, 'desired_revision' => $domain->revision,
-                    'state' => 'deploying', 'drain_after' => null, 'last_error' => null,
-                ]);
-            }
+            DomainEdgePlacement::query()->updateOrCreate(['domain_id' => $domain->id], [
+                'target_pool_id' => $pool->id, 'desired_revision' => $domain->revision,
+                'state' => 'deploying', 'drain_after' => null, 'last_error' => null,
+            ]);
             if ($state === 'quarantined') {
                 $domain->securityEvents()->create([
                     'state' => $state, 'reason_code' => 'domain_quarantined',
-                    'details' => ['actor_id' => auth()->id(), 'target_pool_id' => $pool?->id], 'occurred_at' => now(),
+                    'details' => ['actor_id' => auth()->id(), 'target_pool_id' => $pool->id], 'occurred_at' => now(),
                 ]);
             }
-            AuditLog::record(auth()->user(), "security.domain_$state", $domain, ['revision' => $domain->revision, 'target_pool_id' => $pool?->id], request()->ip());
+            AuditLog::record(auth()->user(), "security.domain_$state", $domain, ['revision' => $domain->revision, 'target_pool_id' => $pool->id], request()->ip());
             if (in_array($state, ['recovering', 'normal'], true)) {
                 ChangeAutomaticSecurityState::execute($domain, 'normal', 'operator_return_to_normal', ['actor_id' => auth()->id()]);
             }

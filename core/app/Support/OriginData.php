@@ -12,7 +12,8 @@ final class OriginData
 {
     /**
      * Validate an origin. `$existing` is the stored origin on an update: an omitted `verify_tls`
-     * keeps the stored value, and on create an omitted value is false.
+     * keeps the stored value, and on create an omitted value is false. An omitted `key_exchange` keeps the stored
+     * value too; `auto` is not stored, so an origin that never chose looks the same as before the choice existed.
      *
      * `$wildcard` is the name of a wildcard record. Its Host header and SNI may be that name, which makes the edge send
      * the hostname the visitor asked for.
@@ -64,6 +65,36 @@ final class OriginData
     }
 
     /**
+     * The fields of a request that left `verify_tls` out and got an HTTPS origin that is not verified.
+     *
+     * @return list<string>
+     */
+    public static function unverifiedByOmission(mixed $input, ?array $origin, string $field): array
+    {
+        if (! is_array($input) || $origin === null) {
+            return [];
+        }
+        $missed = $origin['scheme'] === 'https' && ! $origin['verify_tls'] && ($input['verify_tls'] ?? null) === null ? [$field.'.verify_tls'] : [];
+
+        return [...$missed, ...(is_array($input['backup'] ?? null) ? self::unverifiedByOmission($input['backup'], $origin['backup'] ?? null, $field.'.backup') : [])];
+    }
+
+    /**
+     * What an API client is told when it left the choice out. The default of the API stays off, so no client breaks.
+     *
+     * @param  list<string>  $fields
+     * @return array{notices?: list<array{code: string, message: string, fields: list<string>}>}
+     */
+    public static function omissionNotice(array $fields): array
+    {
+        return $fields === [] ? [] : ['notices' => [[
+            'code' => 'origin_certificate_not_verified',
+            'message' => 'The edges do not check the certificate of this HTTPS origin, because verify_tls was not sent. Send true to check it, or false to keep it off.',
+            'fields' => array_slice($fields, 0, 50),
+        ]]];
+    }
+
+    /**
      * The only ports an origin may use. Mirrored by `allowed_origin_ports` in runtime.lua and
      * `allowedOriginPorts` in the edge agent; a test keeps the three equal.
      */
@@ -81,6 +112,7 @@ final class OriginData
             'host_header' => ['required', 'string', 'max:253'],
             'sni' => ['nullable', 'string', 'max:253'],
             'verify_tls' => ['required', 'boolean'],
+            'key_exchange' => ['sometimes', 'nullable', 'in:auto,classic'],
             'connect_timeout_ms' => ['required', 'integer', 'between:100,10000'],
             'response_timeout_ms' => ['required', 'integer', 'between:500,60000'],
             'retry_count' => ['required', 'integer', 'between:0,2'],
@@ -112,6 +144,8 @@ final class OriginData
             throw new ValidationException($validator);
         }
 
+        $classic = $input['scheme'] === 'https' && ($input['key_exchange'] ?? $existing['key_exchange'] ?? 'auto') === 'classic';
+
         return [
             'host' => strtolower(trim($input['host'], '[]')),
             'port' => (int) $input['port'], 'scheme' => $input['scheme'],
@@ -125,6 +159,7 @@ final class OriginData
                 'enabled' => (bool) $input['health_check']['enabled'], 'path' => $input['health_check']['path'],
                 'interval_seconds' => (int) $input['health_check']['interval_seconds'],
             ] : null,
+            ...($classic ? ['key_exchange' => 'classic'] : []),
         ];
     }
 
@@ -162,6 +197,28 @@ final class OriginData
     /** @return list<string> */
     public static function resolveAndValidate(string $host): array
     {
+        return self::resolveAllowed($host, false);
+    }
+
+    /**
+     * The same addresses for a measurement, which may also reach the platform's own public service addresses: a domain on this CDN
+     * resolves to them, and every visitor connects to them. An origin may not, because that would be a proxy loop.
+     *
+     * @return list<string>
+     */
+    public static function resolveForMeasurement(string $host): array
+    {
+        return self::resolveAllowed($host, true);
+    }
+
+    public static function isServiceAddress(string $address): bool
+    {
+        return EdgePoolEndpoint::query()->where('ipv4', $address)->orWhere('ipv6', $address)->exists();
+    }
+
+    /** @return list<string> */
+    private static function resolveAllowed(string $host, bool $serviceAddresses): array
+    {
         $prepared = self::$resolutions[strtolower(trim($host, '[]'))] ?? null;
         if ($prepared instanceof ValidationException) {
             throw $prepared;
@@ -174,7 +231,7 @@ final class OriginData
             throw ValidationException::withMessages(['host' => 'The origin hostname did not resolve.']);
         }
         foreach ($addresses as $address) {
-            if (self::blockedAddress($address)) {
+            if (! ($serviceAddresses && self::isServiceAddress($address) && ! NetworkAddress::isUnsafe($address)) && self::blockedAddress($address)) {
                 throw ValidationException::withMessages(['host' => 'The origin resolves to an address blocked by the destination-safety policy.']);
             }
         }
@@ -207,7 +264,7 @@ final class OriginData
         if (! filter_var($address, FILTER_VALIDATE_IP)) {
             return true;
         }
-        if (EdgePoolEndpoint::query()->where('ipv4', $address)->orWhere('ipv6', $address)->exists()
+        if (self::isServiceAddress($address)
             || in_array($address, self::platformNodeAddresses(), true)
             || collect(app(PlatformSettings::class)->get('origin_safety', 'blocked_origin_addresses'))
                 ->contains(fn (string $denied): bool => NetworkAddress::inCidr($address, $denied))) {

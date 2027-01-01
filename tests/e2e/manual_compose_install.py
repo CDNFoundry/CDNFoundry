@@ -126,7 +126,7 @@ def start_hosts(images: dict[str, str], revision: str = "") -> None:
     names = [f"{name}.ops.example.com" for name in ("control", "edge-control", "telemetry", "grafana")]
     records = [f"--address=/{name}/{ADDRESSES['control']}" for name in names]
     blocked = [f"--address=/{name}/0.0.0.0" for name in ("letsencrypt.org", "zerossl.com", "pki.goog")]
-    run("docker", "run", "-d", "--name", f"{PREFIX}-resolver", "--network", PREFIX, "--ip", RESOLVER, "alpine:3.22", "sh", "-c",
+    run("docker", "run", "-d", "--name", f"{PREFIX}-resolver", "--network", PREFIX, "--ip", RESOLVER, "alpine:3.24", "sh", "-c",
         "apk add --no-cache dnsmasq >/dev/null && exec dnsmasq -k --user=root " + " ".join(records + blocked))
     for host, address in ADDRESSES.items():
         run("docker", "run", "-d", "--privileged", "--name", f"{PREFIX}-{host}", "--hostname", HOSTNAMES[host], "--network", PREFIX,
@@ -248,6 +248,36 @@ def shared_cache(edge: Shell) -> None:
     print("shared cache: the cells answer a neighbour with a certificate of the PoP; one edge only, so no object was exchanged")
 
 
+def container_limits(shells: dict[str, Shell]) -> None:
+    """Read from the running containers that the limits of compose.prod.yml hold: the user of the first process, a read-only root, and
+    a process limit at least twice the highest number this run reached."""
+    sys.path.insert(0, str(ROOT / "scripts/ci"))
+    from check_compose_policy import ROOT as MAY_BE_ROOT, WRITABLE
+
+    script = r"""for id in $(docker ps -q --no-trunc); do
+  set -- $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Pid}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.PidsLimit}} {{.RestartCount}}' "$id")
+  # A container that is between two restarts has neither a process nor a control group.
+  peak=$(find /sys/fs/cgroup -path "*$id*" -name pids.peak -exec cat {} + | head -n 1)
+  echo "LIMITS $1 uid=$(stat -c %u /proc/$2 2>/dev/null || echo 0) readonly=$3 limit=$4 restarts=$5 peak=${peak:-0}"
+done"""
+    wrong, seen = [], 0
+    for host, shell in shells.items():
+        for found in re.finditer(r"LIMITS (\S+) uid=(\d+) readonly=(\w+) limit=(\S+) restarts=(\d+) peak=(\d+)", shell.run_script(script)):
+            service, uid, readonly, limit, restarts, peak = found.groups()
+            seen += 1
+            print(f"  {host} {service}: user {uid}, {peak} of {limit} processes")
+            if uid == "0" and service not in MAY_BE_ROOT:
+                wrong.append(f"{service} runs as root without a written reason")
+            if readonly != "true" and service not in WRITABLE:
+                wrong.append(f"{service} may write to its root file system")
+            if not limit.isdigit() or int(limit) < 2 * int(peak):
+                wrong.append(f"{service} reached {peak} processes of {limit}")
+            if restarts != "0":
+                wrong.append(f"{service} restarted {restarts} times")
+    assert seen and not wrong, wrong
+    print(f"limits: {seen} containers, each with a read-only root and room in its process limit")
+
+
 def main() -> int:
     page = blocks()
     try:
@@ -256,6 +286,7 @@ def main() -> int:
         shells = {host: Shell(host) for host in ADDRESSES}
         install_page(shells, page)
         shared_cache(shells["edge"])
+        container_limits(shells)
         print("manual_compose_install=passed")
         return 0
     finally:

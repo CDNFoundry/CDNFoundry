@@ -47,7 +47,11 @@ On the domain's overview, open **Upload scanning** and choose a mode:
 
 Name between one and ten paths. Each applies to that path and everything below it, for the methods you choose (`POST`,
 `PUT`, `PATCH`). Ordinary form uploads (`multipart/form-data`) need nothing more. Turn on **Body is the file** for an
-endpoint that receives one file as the whole request body.
+endpoint that receives one file as the whole request body. Example: `curl --data-binary @photo.jpg` sends the file alone.
+
+A client can still send a form to such an endpoint, for example `curl -F file=@photo.jpg`. The form is then opened and
+every part of it is scanned as a file, so wrapping a file in a form does not hide it. Another multipart type, or a form
+that cannot be read, is refused with `415`.
 
 The same settings are available at [`/api/domains/{domain}/safe-upload`](../reference/api/endpoints.md).
 

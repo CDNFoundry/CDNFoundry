@@ -31,7 +31,7 @@ from ip_lists_cell import write_runtime
 from managed_waf import IMAGE, host, run
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-NGINX = os.environ.get("CDNF_ORIGIN_IMAGE", "nginx:1.31.9-alpine")
+NGINX = os.environ.get("CDNF_ORIGIN_IMAGE", "nginx:1.31.11-alpine")
 PYTHON = os.environ.get("CDNF_CLIENT_IMAGE", "python:3.13-alpine3.22")
 SAMPLES = json.loads((ROOT / "tests/e2e/fixtures/virtual-patch-samples.json").read_text())
 PATCHES = json.loads((ROOT / "core/resources/contracts/virtual-patches.json").read_text())["patches"]

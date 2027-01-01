@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { settle } from './helpers';
+import { openTab, settle } from './helpers';
 
 // Measures whether anything on a page scrolls sideways or is cut, from a small phone to a wide desktop.
 const WIDTHS = [360, 390, 640, 768, 1024, 1280, 1440];
@@ -46,7 +46,7 @@ export async function measureTabs(page: Page, path: string, problems: string[]):
     const tabs = page.locator('.fi-sc-tabs [role=tab]:visible, .fi-resource-relation-managers [role=tab]:visible, main .fi-tabs [role=tab]:visible, main .fi-tabs .fi-tabs-item:visible');
     const labels = [...new Set((await tabs.allInnerTexts()).map((text) => text.trim().split('\n')[0]).filter(Boolean))];
     for (const label of labels) {
-        await page.locator('main .fi-tabs-item:visible', { hasText: label }).first().click();
+        await openTab(page.locator('main .fi-tabs-item:visible', { hasText: label }).first());
         await settle(page);
         await measure(page, `${path} tab ${label}`, problems);
     }

@@ -78,6 +78,7 @@ FEDERATED: dict[str, tuple[tuple[str, ...], str]] = {
     "cdnf_packet_filter_attached": ((), ""),
     "cdnf_telemetry_udp_receive_drops": ((), ""),
     "cdnf_edge_requests_total": (("edge", "status_class", "cache_status"), ""),
+    "cdnf_edge_tls_requests_total": (("edge", "version"), ""),
     "cdnf_edge_bytes_sent_total": (_EDGE, ""),
     "cdnf_edge_bytes_received_total": (_EDGE, ""),
     "cdnf_edge_request_duration_seconds_bucket": (_HISTOGRAM, ""),
@@ -89,6 +90,7 @@ FEDERATED: dict[str, tuple[tuple[str, ...], str]] = {
     "cdnf_edge_origin_failures_total": (_EDGE, ""),
     "cdnf_edge_security_events_total": (("edge", "class"), ""),
     "cdnf_edge_tls_failures_total": (("edge", "reason"), ""),
+    "cdnf_edge_origin_tls_handshakes_total": (("edge", "version", "group", "result"), ""),
     "cdnf_dns_queries_total": (("rcode", "outcome"), ""),
     "vector_component_sent_events_total": (("component_id",), ""),
     "vector_component_discarded_events_total": (("component_id", "intentional"), ""),
@@ -646,7 +648,7 @@ def loki_peers(state: dict[str, Any], base: dict[str, Any], node: str) -> dict[s
     return {"sinks": sinks} if sinks else None
 
 
-def loki_gateway_config() -> str:
+def loki_gateway_config(key_exchange: str = "") -> str:
     return f"""# Rendered by cdnfoundry-fleet. Do not edit.
 {{
     admin off
@@ -655,7 +657,7 @@ def loki_gateway_config() -> str:
 
 :{LOKI_GATEWAY_PORT} {{
     tls /etc/caddy/node.crt /etc/caddy/node.key
-    @push {{
+{key_exchange}    @push {{
         path /loki/api/v1/push
         header Authorization "Bearer {{$LOG_AUTH_TOKEN}}"
     }}

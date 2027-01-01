@@ -100,7 +100,7 @@ class NetworkOps:
         return proofs
 
     # -- plan -------------------------------------------------------------------------------------------
-    def _with_settings(self, state: dict[str, Any], range4: str | None, range6: str | None, port: int | None) -> dict[str, Any]:
+    def _with_settings(self, state: dict[str, Any], range4: str | None, range6: str | None, port: int | None, encrypt: bool | None = None) -> dict[str, Any]:
         candidate = copy.deepcopy(state)
         current = network.section(candidate)
         chosen = network.settings(candidate)
@@ -113,12 +113,16 @@ class NetworkOps:
             chosen[key] = value
         network.validate_settings(**chosen)
         # Paths are chosen as if the network were on, so entered and tunnel addresses are told apart the same way before and after.
-        candidate["features"]["network"] = {**current, **chosen, "enabled": True}
+        # A network that is set up for the first time encrypts; one that already runs keeps its paths until the operator chooses.
+        if encrypt is None and "encrypt" not in current and not current.get("enabled"):
+            encrypt = True
+        candidate["features"]["network"] = {**current, **chosen, "enabled": True, **({} if encrypt is None else {"encrypt": encrypt})}
         return candidate
 
-    def plan(self, state: dict[str, Any] | None = None, *, range4: str | None = None, range6: str | None = None, port: int | None = None) -> tuple[network.Plan, dict[str, Any]]:
+    def plan(self, state: dict[str, Any] | None = None, *, range4: str | None = None, range6: str | None = None, port: int | None = None,
+             encrypt: bool | None = None) -> tuple[network.Plan, dict[str, Any]]:
         """Read the hosts and choose a path for every pair. Changes nothing but the copy of the host script on each node."""
-        state = self._with_settings(state or self.e.state(), range4, range6, port)
+        state = self._with_settings(state or self.e.state(), range4, range6, port, encrypt)
         names = sorted({part for name in network.wanted(state) for part in name.split("|")})
         facts = self.facts(state, names)
         return network.choose(state, facts, self.prove(state, facts)), state
@@ -131,7 +135,7 @@ class NetworkOps:
             self.say(line)
         if plan.refusals:
             raise ValidationError("The private network cannot be set up: " + " ".join(plan.refusals))
-        new = {"enabled": True, **network.settings(state), "links": plan.links, "nodes": plan.nodes, "next_index": plan.next_index}
+        new = {"enabled": True, **network.settings(state), **network.encryption_choice(state), "links": plan.links, "nodes": plan.nodes, "next_index": plan.next_index}
         self._switch(state, new, redeploy=redeploy)
         return {"status": "applied", "links": {name: link["path"] for name, link in plan.links.items()}}
 
@@ -156,7 +160,7 @@ class NetworkOps:
         if not network.enabled(state):
             return {"status": "already_off"}
         current = network.section(state)
-        off = {"enabled": False, **network.settings(state), "links": {}, "nodes": {}, "next_index": current.get("next_index", 1)}
+        off = {"enabled": False, **network.settings(state), **network.encryption_choice(state), "links": {}, "nodes": {}, "next_index": current.get("next_index", 1)}
         self._require_addresses(state, off)
         self._switch(state, off, redeploy=True)
         return {"status": "disabled"}

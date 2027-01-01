@@ -42,8 +42,8 @@ ORIGIN = "cdnf-bench-origin"
 SINK = "vector"  # the cell's syslog target name
 SINK_CONTAINER = "cdnf-bench-vector"
 LOADGEN_IMAGE = "cdnf-bench-load:paced"
-LOADGEN_DOCKERFILE = "FROM alpine:3.22\nRUN apk add --no-cache wrk curl python3\n"
-ORIGIN_IMAGE = "nginx:1.31.9-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7"
+LOADGEN_DOCKERFILE = "FROM alpine:3.24\nRUN apk add --no-cache wrk curl python3\n"
+ORIGIN_IMAGE = "nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8"
 ORIGIN_CONF = """server {
     listen 80;
     # The origin's own access log would go to Docker's log driver and be counted as dockerd CPU.
@@ -331,7 +331,7 @@ def start(args: argparse.Namespace, directory: pathlib.Path, hostnames: list[str
     run("docker", "run", "-d", "--name", ORIGIN, "--network", NETWORK, "--cpus", "4", *pin("origin"),
         "-v", f"{srv}:/srv:ro", "-v", f"{directory / 'origin.conf'}:/etc/nginx/conf.d/default.conf:ro", ORIGIN_IMAGE)
     run("docker", "run", "-d", "--name", SINK_CONTAINER, "--network-alias", SINK, "--network", NETWORK, "--cpus", "1", *pin("sink"),
-        "alpine:3.22", "sh", "-c", "exec nc -lku -p 9000 > /dev/null")
+        "alpine:3.24", "sh", "-c", "exec nc -lku -p 9000 > /dev/null")
     run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", f"/CN={hostnames[0]}",
         "-addext", "subjectAltName=" + ",".join(f"DNS:{host}" for host in hostnames),
         "-keyout", str(directory / "edge.key"), "-out", str(directory / "edge.crt"))

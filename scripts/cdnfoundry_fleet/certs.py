@@ -54,6 +54,14 @@ class PKI:
         self._ensure_ca("edge-identity-ca", "CDNFoundry Edge Identity CA")
         self._ensure_ca("edge-server-ca", "CDNFoundry Edge Server CA")
 
+    def create_ca(self, stem: str, common_name: str) -> None:
+        self._ensure_ca(stem, common_name)
+
+    def identity_authorities(self) -> bytes:
+        """The certificate of the identity authority, and the next one below it while it is being replaced."""
+        following = self.root / "edge-identity-next-ca.crt"
+        return (self.root / "edge-identity-ca.crt").read_bytes() + (following.read_bytes() if following.exists() else b"")
+
     def _ensure_ca(self, stem: str, common_name: str) -> None:
         key = self.root / f"{stem}.key"
         cert = self.root / f"{stem}.crt"
@@ -135,7 +143,8 @@ class PKI:
                 current = json.loads(meta.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
                 current = {}
-            if all(current.get(k) == v for k, v in expected.items()) and current.get("additional_ips") == expected.get("additional_ips"):
+            same = all(current.get(k) == v for k, v in expected.items()) and current.get("additional_ips") == expected.get("additional_ips")
+            if same and not self._ends_soon(cert):
                 self._validate_pair(key, cert, ca=ca)
                 ensure_mode(key, 0o600)
                 ensure_mode(cert, 0o644)
@@ -284,6 +293,12 @@ class PKI:
         """Whether a certificate is still valid in thirty days."""
         return subprocess.run(["openssl", "x509", "-in", str(certificate), "-checkend", str(30 * 86400), "-noout"], capture_output=True).returncode == 0
 
+    @classmethod
+    def _ends_soon(cls, certificate: Path) -> bool:
+        """A damaged file is not a certificate that ends: it is refused, never replaced."""
+        readable = subprocess.run(["openssl", "x509", "-in", str(certificate), "-noout"], capture_output=True).returncode == 0
+        return readable and not cls._lasts(certificate)
+
     def copy_node_material(self, node: dict[str, object], destination: Path, *, include_private_key: bool = True) -> None:
         server_ca, cert, key = self.ensure_node_certificate(node)
         destination.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -298,11 +313,13 @@ class PKI:
             shutil.copy2(key, destination / "node.key")
 
         if str(node.get("role")) in {"control", "application"}:
-            shutil.copy2(self.root / "edge-identity-ca.crt", destination / "edge-identity-ca.crt")
+            (destination / "edge-identity-ca.crt").write_bytes(self.identity_authorities())
             shutil.copy2(self.root / "edge-identity-ca.key", destination / "edge-identity-ca.key")
+            if (self.root / "edge-identity-next-ca.key").exists():
+                shutil.copy2(self.root / "edge-identity-next-ca.key", destination / "edge-identity-next-ca.key")
         elif str(node.get("role")) in {"edge", "dns-edge", "hub"}:
             # The public certificate only: hosts check hub certificates with it, and hubs check agent certificates.
-            shutil.copy2(self.root / "edge-identity-ca.crt", destination / "edge-identity-ca.crt")
+            (destination / "edge-identity-ca.crt").write_bytes(self.identity_authorities())
 
         for path in destination.iterdir():
             path.chmod(0o600 if path.suffix == ".key" else 0o644)

@@ -10,6 +10,9 @@ route:
   group_interval: 1m
   repeat_interval: 4h
   routes:
+    # A new alert is watched in Grafana and Prometheus for two weeks before it may notify anyone.
+    - matchers: [stage = trial]
+      receiver: trial
     # The heartbeat is repeated often so a notifier can page when it stops.
     - matchers: [alertname = Watchdog]
       receiver: platform
@@ -33,6 +36,7 @@ inhibit_rules:
     target_matchers: [alertname =~ "SLOBurn.*Slow"]
     equal: [slo]
 receivers:
+  - name: trial
   - name: noc
     webhook_configs:
       - url_file: /tmp/alert-receiver-url

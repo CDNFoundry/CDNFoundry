@@ -7,6 +7,9 @@ One domain with a proxied record is served from the older release on. Then, in t
                 serving it. What an old edge cannot serve must be refused with the reason.
   upgraded      the edge is new. The choices made before must now work, without saving them again.
   rolled_back   the older release runs on the upgraded database, and still serves the domain.
+
+An older release that already has these features (2.12.0 and later) must serve them on its edge at once, also when the new control
+plane adds a field the old edge does not know, such as the key exchange of an origin, and must keep serving them after the roll back.
 """
 
 import json
@@ -91,6 +94,7 @@ class Features:
         self.control.run_script("dc exec -T core php artisan cdnf:platform:settings:set public_headers '{\"show_pop_location\":true}'")
         self.serves("origin-first")
         self.before = self.switches()
+        self.known = "load_balancing.enabled" in self.before
         print("one domain is served by the older release", flush=True)
 
     @staticmethod
@@ -107,7 +111,7 @@ class Features:
         changed = {key: value for key, value in self.before.items() if now.get(key) != value}
         assert not changed, f"the upgrade changed stored switches: {changed}"
         added = {key: value for key, value in now.items() if key not in self.before}
-        assert added and not any(added.values()), f"the upgrade turned something on: {added}"
+        assert (added or self.known) and not any(added.values()), f"the upgrade turned something on: {added}"
         print(f"upgrade: {len(self.before)} stored switches unchanged, {len(added)} new ones all off", flush=True)
         self.serves("origin-first")
 
@@ -118,6 +122,17 @@ class Features:
         pool = self.accepted("POST", f"/domains/{self.domain}/origin-pools", {"name": "second", "origins": [{**self.origin("pool"), "weight": 1}]})
         self.accepted("PUT", f"/domains/{self.domain}/dns/records/{self.record}/load-balancing", {"pools": [pool["id"]]})
         self.accepted("POST", f"/domains/{self.domain}/dns/records", {"type": "A", "name": "*.dns", "content": "192.0.2.77", "ttl": 60, "mode": "dns_only"})
+        if self.known:
+            self.add_wildcard()
+            # Only an HTTPS origin stores the key exchange. Nothing listens there: the old edge has to take the revision, not to serve it.
+            record = {**self.proxied("tls"), "origin": {**self.origin("first"), "scheme": "https", "port": 443, "key_exchange": "classic"}}
+            stored = self.accepted("POST", f"/domains/{self.domain}/dns/records", record)
+            assert stored["origin"].get("key_exchange") == "classic", stored
+            self.deployed()
+            self.serves("origin-pool")
+            self.serves("origin-first", "anna")
+            print("new control, old edge: the old edge has the newest revision and serves the pool and the wildcard, also with an origin setting it does not know", flush=True)
+            return
         status, answer = self.api("POST", f"/domains/{self.domain}/dns/records", self.proxied("*"))
         assert status == 422 and "Upgrade the edges first" in json.dumps(answer), (status, answer)
         self.deployed()
@@ -125,9 +140,13 @@ class Features:
         print("new control, old edge: every offered feature is on and used; the old edge has the newest revision and still serves the domain "
               "from its own origin, and a proxied wildcard is refused until the edge is upgraded", flush=True)
 
+    def add_wildcard(self) -> None:
+        self.wildcard = self.accepted("POST", f"/domains/{self.domain}/dns/records", {**self.proxied("*"), "origin": {**self.origin("first"), "host_header": f"*.{DOMAIN}"}})["id"]
+
     def upgraded(self) -> None:
         self.serves("origin-pool", seconds=300)
-        self.wildcard = self.accepted("POST", f"/domains/{self.domain}/dns/records", {**self.proxied("*"), "origin": {**self.origin("first"), "host_header": f"*.{DOMAIN}"}})["id"]
+        if not self.known:
+            self.add_wildcard()
         self.deployed()
         self.serves("origin-first", "anna")
         security = json.loads(self.php(f"echo 'RESULT:',json_encode(App\\Support\\SecurityConfig::compile(App\\Models\\Domain::find({self.domain}))),':END';"))
@@ -182,12 +201,16 @@ class Features:
 
     def before_roll_back(self) -> None:
         """What the upgrade notes ask for: the gateway of 2.11.0 does not start with a proxied wildcard."""
+        if self.known:
+            return
         self.accepted("DELETE", f"/domains/{self.domain}/dns/records/{self.wildcard}")
         self.deployed()
 
     def rolled_back(self) -> None:
-        self.serves("origin-first", seconds=300)
-        print("rolled back: the older release serves the domain again, from the record's own origin", flush=True)
+        self.serves("origin-pool" if self.known else "origin-first", seconds=300)
+        if self.known:
+            self.serves("origin-first", "anna")
+        print("rolled back: the older release serves the domain again, " + ("with its pool and wildcard" if self.known else "from the record's own origin"), flush=True)
 
     @staticmethod
     def cleanup() -> None:

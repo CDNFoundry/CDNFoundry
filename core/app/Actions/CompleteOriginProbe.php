@@ -21,7 +21,7 @@ final class CompleteOriginProbe
                 'status' => $task->result['status'], 'observer' => $task->edge_id, 'at' => $task->result['reported_at'],
                 'latency_ms' => $task->result['latency_ms'] ?? null, 'http_status' => $task->result['http_status'] ?? null,
                 'failure_reason' => $task->result['failure_reason'] ?? null, 'resolved_address' => $task->result['resolved_address'] ?? null,
-                'tls_result' => $task->result['tls_result'] ?? null,
+                'tls_result' => $task->result['tls_result'] ?? null, ...OriginHealth::tlsFacts($task->result),
                 'address_family' => $task->payload['address_family'] ?? null,
             ]);
         }

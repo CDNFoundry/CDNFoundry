@@ -225,7 +225,7 @@ class SecurityController extends Controller
 
     private function settings(Domain $domain): array
     {
-        $settings = is_array($domain->security_settings) ? $domain->security_settings : SecurityConfig::defaults();
+        $settings = SecurityConfig::settings($domain);
 
         return [...$settings, 'platform_ceilings' => SecurityConfig::ceilingLimits($settings['profile']), 'maximum_rules' => AccountLimits::securityRulesPerDomain()];
     }

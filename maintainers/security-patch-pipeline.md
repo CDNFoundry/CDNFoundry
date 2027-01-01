@@ -11,7 +11,7 @@ Every branch the automation owns starts with `autopatch/`, so it never looks lik
 
 | Branch | Holds | Lifetime |
 | --- | --- | --- |
-| `autopatch/X.Y` | The patches of series X.Y. Patch tags `vX.Y.Z` are signed on it | Created from a release tag, never deleted |
+| `autopatch/X.Y` | The patches of series X.Y. Patch tags `vX.Y.Z` are signed on it | Created from a release tag. Deleted by the owner once a newer normal release replaced the series; its released patches stay as tags |
 | `autopatch/forward/vX.Y.Z-YYYYMMDD` | The pull request that forwards patch `vX.Y.Z` to `dev`. The date is the UTC day the patch was tagged | Deleted after the merge |
 | `autopatch/status` | The status feed, one `status.json` | Permanent |
 
@@ -21,7 +21,8 @@ check still accepts them. Keep the `security-status` branch too: Fleet 2.8.4 and
 ## The daily run {#daily-run}
 
 `.github/workflows/security-patches.yml` runs every day at 03:23 UTC, after every successful CI run of a release tag,
-and on demand. It always runs the code of the default branch, with a read-only token and no secrets.
+and on demand. It runs the code of the default branch, with a read-only token and no secrets. Only a
+manual dry run uses the branch it is started from, so a change to the checker can be tried before it is merged.
 
 1. **Find the latest release.** It applies the rules at the top of this page to the highest stable tag. If that tag
    fails a check, the run reports `blocked` with the reason and patches nothing.
@@ -275,6 +276,12 @@ on their own Fleet machine; see [Fleet web: Security patches](../docs/operations
 
 A security patch that is already installed is removed like any release: install a newer release, or use **Rollback** in
 Fleet, which returns to the previous release.
+
+The run on 1 January 2027 from `dev` was the first complete one for 2.12.0: it read every source, found 256 findings with a fix in seven
+images, and prepared a `v2.12.1` that passed the patch content rule. Before that, the check called these findings unfixable, because
+it read only the first 1,000 tags of an image and refused tags that start with `v`.
+
+A patch also fails when a test expects a fixed version number. Tests read the version from the pinned image instead.
 
 ## Handover and the six-month check {#handover}
 

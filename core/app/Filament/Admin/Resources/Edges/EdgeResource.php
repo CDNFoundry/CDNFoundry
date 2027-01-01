@@ -18,6 +18,7 @@ use App\Support\ChangeImpact;
 use App\Support\EdgeLogPosition;
 use App\Support\FilamentHelp;
 use App\Support\GeoVocabulary;
+use App\Support\IdentityAuthorityReplacement;
 use App\Support\RegionalHubStatus;
 use App\Support\RuntimeVersions;
 use App\Support\ServingGuard;
@@ -214,6 +215,13 @@ class EdgeResource extends Resource
                 ->state(fn (Edge $record): string => $record->isServing() ? RegionalHubStatus::sourceLabel($record) : 'Not applicable')
                 ->color(fn (Edge $record): string => ! $record->isServing() || $record->change_log_source !== null ? 'gray' : 'warning')
                 ->extraCellAttributes(['data-testid' => 'edge-reads-from']),
+            TextColumn::make('identity_authority')->label(FilamentHelp::label('Identity authority', 'Shown while the edge identity authority is being replaced. Old means this host still uses an identity from the authority that is going away. Finish the replacement only when no host says Old.'))
+                ->visible(fn (): bool => IdentityAuthorityReplacement::running())
+                ->state(fn (Edge $record): ?string => IdentityAuthorityReplacement::of($record))
+                ->formatStateUsing(fn (string $state): string => $state === IdentityAuthorityReplacement::NEW ? 'New' : 'Old')
+                ->badge()->placeholder('Not enrolled')
+                ->color(fn (string $state): string => $state === IdentityAuthorityReplacement::NEW ? 'success' : 'warning')
+                ->extraCellAttributes(fn (Edge $record): array => ['data-testid' => 'edge-identity-authority-'.$record->name]),
             TextColumn::make('country_code')->label('Location')->formatStateUsing(fn (string $state, Edge $record): string => $state === Edge::UNPLACED_CODE ? 'Not set' : $state.' / '.$record->continent_code),
             TextColumn::make('last_heartbeat_at')->label('Control last heard')->since()->placeholder('Never')->sortable()
                 ->color(fn (Edge $record): string => $record->controlLinkFresh() ? 'gray' : 'warning'),

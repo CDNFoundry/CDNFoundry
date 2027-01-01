@@ -75,8 +75,8 @@ final class OriginMonitoring
     }
 
     /**
-     * Probes that would test the same thing are one probe: same address and port, host header, SNI, scheme, TLS policy and health
-     * path, from the same reachability groups. The fingerprint holds no domain, record or account.
+     * Probes that would test the same thing are one probe: same address and port, host header, SNI, scheme, TLS policy, key exchange and
+     * health path, from the same reachability groups. The fingerprint holds no domain, record or account.
      *
      * @param  array<string, mixed>  $origin
      * @param  list<array{group: string, edge_id: ?string}>  $groups
@@ -86,7 +86,7 @@ final class OriginMonitoring
         $names = collect($groups)->pluck('group')->sort()->values()->all();
 
         return hash('sha256', json_encode([self::destination($origin), $origin['scheme'] ?? '', $origin['host_header'] ?? '', $origin['sni'] ?? '', (bool) ($origin['verify_tls'] ?? false),
-            $origin['health_check']['path'] ?? '', $names, $family], JSON_THROW_ON_ERROR));
+            $origin['health_check']['path'] ?? '', $names, $family, ...(isset($origin['key_exchange']) ? [$origin['key_exchange']] : [])], JSON_THROW_ON_ERROR));
     }
 
     /**

@@ -23,7 +23,7 @@ class ClientScriptsRelationManager extends RelationManager
 {
     protected static string $relationship = 'clientScriptSightings';
 
-    protected static ?string $title = 'Scripts and connections';
+    protected static ?string $title = 'Scripts';
 
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string
     {
@@ -39,7 +39,7 @@ class ClientScriptsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table->recordAction(null)->recordUrl(null)
+        return $table->heading('Scripts and connections')->recordAction(null)->recordUrl(null)
             ->columns([
                 TextColumn::make('page_path')->label('Page')->limit(48)->tooltip(fn (ClientScriptSighting $record): ?string => strlen($record->page_path) > 48 ? $record->page_path : null),
                 TextColumn::make('kind')->label('Type')->formatStateUsing(fn (string $state): string => $state === 'script' ? 'Script' : 'Connection'),

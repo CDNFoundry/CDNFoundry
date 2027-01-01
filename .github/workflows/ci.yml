@@ -198,6 +198,10 @@ jobs:
         run: make fleet-test
       - name: Enforce software supply-chain policy and negative fixtures
         run: make supply-chain-check
+      - name: Check the publishers' signatures of the pinned upstream images
+        env:
+          COSIGN: docker run --rm -v {root}:/src:ro -w /src gcr.io/projectsigstore/cosign:v3.0.2@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b
+        run: python3 scripts/ci/image_signatures.py --verify
       - name: Verify exact vulnerability classification boundaries and expiry
         run: python3 tests/e2e/trivy_classifications.py
       - name: Validate development topology
@@ -257,7 +261,7 @@ jobs:
             test /etc/vector/operational.yaml
           docker run --rm -e LOKI_RETENTION_PERIOD=168h -e LOKI_MAX_QUERY_LENGTH=168h \
             -v "$PWD/docker/loki/loki.yml:/etc/loki/loki.yml:ro" \
-            grafana/loki:3.7.8@sha256:1107dd5274e0ada47e42472b7a7e71f3b2a2fe878878108f3e2f9e51528f0193 -config.file=/etc/loki/loki.yml -config.expand-env=true -verify-config=true
+            grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e -config.file=/etc/loki/loki.yml -config.expand-env=true -verify-config=true
           docker run --rm --entrypoint /bin/promtool \
             -v "$PWD/docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
             -v "$PWD/docker/prometheus/telemetry-alerts.yml:/etc/prometheus/telemetry-alerts.yml:ro" \
@@ -272,9 +276,9 @@ jobs:
             -v "$PWD/docker/prometheus/dns-targets.dev.yml:/etc/prometheus/dns-targets.yml:ro" \
             -v "$PWD/docker/prometheus/edge-targets.dev.yml:/etc/prometheus/edge-targets.yml:ro" \
             -v "$PWD/docker/prometheus/operational-log-targets.dev.yml:/etc/prometheus/operational-log-targets.yml:ro" \
-            prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7 \
+            prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 \
             check config /etc/prometheus/prometheus.yml
-          docker run --rm --entrypoint /bin/promtool -v "$PWD/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7 \
+          docker run --rm --entrypoint /bin/promtool -v "$PWD/docker/prometheus:/etc/prometheus:ro" prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 \
             test rules /etc/prometheus/alerts.test.yml
       - name: Qualify bounded Vector buffers at runtime
         run: |
@@ -298,6 +302,12 @@ jobs:
         run: python3 tests/e2e/edge_telemetry_startup.py --image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
       - name: Qualify one request count across raw rows, rollups, analytics, export, Log Push and Grafana
         run: python3 tests/e2e/telemetry_count_parity.py --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci --core-image cdnfoundry/core:ci
+      - name: Qualify the clients and origins TLS must keep working with, over IPv4 and IPv6
+        run: python3 tests/e2e/tls_compatibility.py --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci --gateway-image ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:ci
+      - name: Qualify that the negotiated TLS version and key exchange are counted
+        run: python3 tests/e2e/tls_visibility.py --edge-image ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci
+      - name: Qualify the edge API with the hybrid and with the classic key exchange
+        run: CDNF_TLS_CLIENT_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-runtime:ci python3 tests/e2e/edge_control_key_exchange.py ghcr.io/cdnfoundry/cdnfoundry-edge-control:ci
       - name: Qualify the packet filter with real IPv4 and IPv6 packets in disposable namespaces
         run: PACKET_FILTER_IMAGE=ghcr.io/cdnfoundry/cdnfoundry-edge-gateway:ci python3 tests/e2e/packet_filter.py
       - name: Qualify compiled DNS services and telemetry outage serving

@@ -94,9 +94,23 @@ Details: [TLS and cache](tls-and-cache.md#https-serves-the-bootstrap-certificate
 2. Check the SNI and `Host` header values separately.
 3. Remember that an origin that resolves to a blocked address is rejected on
    purpose.
+4. For a TLS failure, open **Origin health** in the record's row menu and read **Certificate**. It tells an
+   expired certificate, a wrong name, and an unknown authority apart.
 
-**Fix:** correct the origin address or its TLS settings, then test again.
+**Fix:** correct the origin address or its TLS settings, then test again. What to do for each certificate problem:
+[Verify the origin certificate](../guides/proxy-and-origins.md#verify-the-origin-certificate).
 Details: [Edge and origin](edge-and-origin.md#origin-test-fails).
+
+## Visitors behind one network cannot open any HTTPS site {#old-firewall}
+
+An old firewall can drop the first message of a connection when it is longer than one packet. The post-quantum key exchange makes it
+longer. The same visitors then also fail on other large sites.
+
+1. Set the key exchange of one edge to classic, as in [Turn it off or on](../operations/key-exchange.md#turn-it-off-or-on).
+2. Ask a visitor to try again at that edge.
+3. If it helps, keep the setting until that network updates its firewall. If not, set `inherit` again: the cause is another one.
+
+Origins with the same trouble need nothing: the edges [fall back by themselves](../operations/key-exchange.md#origins-that-fail).
 
 ## An upload is refused
 
@@ -270,6 +284,15 @@ On an earlier release, run `restic unlock` once in the core container, with the 
 application uses, then take a backup again with `php artisan cdnf:backups:create --wait` and acknowledge the old
 failures. Details: [Backup and recovery](../operations/backup-and-recovery.md).
 
+## The first migration stops at the signing key {#signing-key-shared}
+
+`php artisan migrate` ends with *EDGE_ARTIFACT_SIGNING_KEY is not set*, *has the same value as APP_KEY*, or *still has the
+value of the template*. This happens only on a new production installation.
+
+**Fix:** set `EDGE_ARTIFACT_SIGNING_KEY` in `.env.prod` to the output of `openssl rand -hex 32` and run the migration again.
+An installation that already has edges is never stopped here. It shows the component **Artifact Signing Key** as degraded;
+follow [Leave a key shared with `APP_KEY`](../operations/signing-key-rotation.md#shared-key).
+
 ## Fleet refuses an object store change
 
 `object-store add`, `remove`, `replace`, `configure-object-store`, `update-node` or `remove-node` stops with a message
@@ -428,6 +451,7 @@ different menus. Check the condition before you suspect a fault:
 
 | Missing | Shown when |
 | --- | --- |
+| A tab at the end of a tab row | The screen is wide enough for it. Otherwise it is in the **More** menu at the end of the row |
 | **Request logs** in either panel | **Platform settings → Request logs** is on |
 | **Investigate** in either panel | **Platform settings → Investigate** is on |
 | **Look up** on an Investigate report | Outside domain lookups are on, and the report is about a domain or a URL |
@@ -442,6 +466,8 @@ different menus. Check the condition before you suspect a fault:
 | **Address lists** on **Platform settings** | **Verify crawlers** is on and saved |
 | **Listed networks** row on a domain's **Protection** card | **Spamhaus DROP** and **Let domains act on listed networks** are on under **Platform settings → Public threat lists**. A domain keeps its choice while they are off |
 | **Matched in the last 7 days** in the **Listed networks** sheet | The domain has a saved choice |
+| **Key exchange** in a record's or a pool's origin | The origin's scheme is HTTPS |
+| **Key exchange** in **Origin health** | The last test reached the server only with the classic key exchange |
 | **Origin shield** in a domain's **Cache settings** | The operator runs a [regional cache tier](../operations/cache-tier.md), or the domain already chose a region |
 | **Virtual patches** row on a domain's **Protection** card | **Platform settings → Virtual patches** is on. A domain keeps its choice while the setting is off |
 | **Notifications** in the domain panel | Domain-user channels are on under **Platform settings → Notifications** |
@@ -459,7 +485,7 @@ different menus. Check the condition before you suspect a fault:
 | Rows in the **Paths** tab, and in the path and user agent security tabs, of Analytics | Exactly one domain is selected. With several domains the card asks you to select one |
 | **Log push** tab | Domain-user log push is on, or the domain already has a destination |
 | **OpenTelemetry (OTLP)** as a destination type | Domain-user log push and **Domain users can add OpenTelemetry destinations** are both on |
-| **Scripts and connections** tab | Client-side security is set up on the domain |
+| **Scripts** tab | Client-side security is set up on the domain |
 | **Users** tab | You are an administrator |
 | **Request rows** row, or its **Edit** button, on a domain's **Delivery** card | The button: you are an administrator and the domain is verified. A domain user sees the row only while the domain keeps a sample |
 | **Edges reading from this hub** tab and **Hub report** on an edge page | The row is a hub. A PoP shows **Live edge status**, **Cells**, and **Pool endpoints** instead |

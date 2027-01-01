@@ -24,7 +24,7 @@ import uuid
 from docker_images import ensure_image
 
 ROOT = Path(__file__).resolve().parents[2]
-DNS_IMAGE = 'python:3.13-alpine@sha256:399babc8b49529dabfd9c922f2b5eea81d611e4512e3ed250d75bd2e7683f4b0'
+DNS_IMAGE = 'python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e'
 
 
 def run(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:

@@ -57,7 +57,7 @@ class ReadTargetRouting implements ShouldBeUnique, ShouldQueue
         $resource = $target->value;
         if ($target->kind === 'host') {
             try {
-                $addresses = OriginData::resolveAndValidate($target->value);
+                $addresses = OriginData::resolveForMeasurement($target->value);
             } catch (ValidationException) {
                 foreach (array_keys(RoutingSources::NAMES) as $source) {
                     $target->noteSource($source, ['error' => 'no_address']);

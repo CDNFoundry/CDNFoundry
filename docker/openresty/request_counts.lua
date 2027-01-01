@@ -13,7 +13,12 @@ local MAXIMUM_KEYS = 1000
 local SENDS_PER_TICK = 20
 
 local pending, size = {}, 0
+-- Handshakes with origins, by version, group and result: a handful of combinations.
+local handshakes = {}
 local proof
+
+-- The runtime sets the value that proves a record came from this cell.
+function M.authenticate(value) proof = value end
 
 local function queue() return ngx.shared.request_counts end
 
@@ -30,7 +35,35 @@ local function enqueue(records, requests)
     if not ok then drop(requests, err) end
 end
 
+-- Counts one handshake with an origin. It travels as a count record of zero requests, so a collector of an earlier release adds
+-- nothing for it.
+function M.handshake(version, group, result)
+    local key = version .. "\31" .. group .. "\31" .. result
+    local record = handshakes[key]
+    if not record then
+        record = {
+            event_type = "request_count", domain_id = 0, hostname = "", status = 0, requests = 0, origin_tls_version = version,
+            origin_tls_group = group, origin_tls_result = result, origin_handshakes = 0,
+        }
+        handshakes[key] = record
+    end
+    record.origin_handshakes = record.origin_handshakes + 1
+    if ngx.worker.exiting() then M.flush() end
+end
+
+local function flush_handshakes()
+    if not proof or next(handshakes) == nil then return end
+    local records = {}
+    for _, record in pairs(handshakes) do
+        record.telemetry_proof, record.occurred_at = proof, os.date("!%Y-%m-%dT%H:%M:%SZ", ngx.time())
+        records[#records + 1] = record
+    end
+    handshakes = {}
+    enqueue(records, 0)
+end
+
 function M.flush()
+    flush_handshakes()
     if size == 0 then return end
     local taken = pending
     pending, size = {}, 0
@@ -79,6 +112,7 @@ function M.count(telemetry_proof)
         var.sent_http_content_encoding or "", var.cdn_compression_profile or "off", var.cdn_compression_fallback or "none",
         var.cdn_security_action_logged or "allow", var.cdn_security_reason_logged or "", var.cdn_waf_action or "off",
         var.cdn_waf_body_limit or "none", attack_band(tonumber(var.cdn_attack_score) or 0),
+        var.cdn_tls_group or "",
     }
     local key = minute .. "\31" .. table.concat(dimensions, "\31")
     local record = pending[key]
@@ -89,7 +123,7 @@ function M.count(telemetry_proof)
             event_type = "request_count", telemetry_proof = proof, occurred_at = os.date("!%Y-%m-%dT%H:%M:%SZ", minute),
             domain_id = tonumber(dimensions[1]) or 0, hostname = dimensions[2], method = dimensions[3], status = ngx.status,
             cache_status = dimensions[5], country = dimensions[6], continent = dimensions[7], asn = tonumber(dimensions[8]) or 0,
-            edge_id = dimensions[9], server_protocol = dimensions[10], ssl_protocol = dimensions[11], ssl_cipher = dimensions[12],
+            edge_id = dimensions[9], server_protocol = dimensions[10], ssl_protocol = dimensions[11], ssl_cipher = dimensions[12], tls_group = dimensions[24],
             -- Only the address family is kept: the pipeline reads it from an address, so this is a placeholder, not a client.
             client_ip = dimensions[13] == "6" and "::" or (dimensions[13] == "4" and "0.0.0.0" or ""),
             origin_role = dimensions[14], origin_error = dimensions[15], compression_encoding = dimensions[16],

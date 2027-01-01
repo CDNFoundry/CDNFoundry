@@ -258,6 +258,8 @@ class Registry:
     ACCEPT = ("application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, "
               "application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json")
 
+    PAGES = 100
+
     def _token(self, host: str, path: str) -> str:
         if host not in self.TOKENS:
             raise SourceUnavailable(f"{host} is not a registry this run can read")
@@ -274,9 +276,22 @@ class Registry:
         return found if DIGEST.match(found) else None
 
     def tags(self, reference: str) -> list[str]:
+        """Every tag of the repository. A registry answers in pages and names the next one in the Link header: reading only the
+        first hides the newest versions of every image with a long history."""
         host, path, _tag, _digest = split_image(reference)
-        body, _ = request(f"https://{host}/v2/{path}/tags/list?n=1000", headers={"Authorization": f"Bearer {self._token(host, path)}"})
-        return [str(t) for t in json.loads(body).get("tags") or []][:5000]
+        authorization = {"Authorization": f"Bearer {self._token(host, path)}"}
+        url, found = f"https://{host}/v2/{path}/tags/list?n=1000", []
+        for _page in range(self.PAGES):
+            body, headers = request(url, headers=authorization)
+            found += [str(t) for t in json.loads(body).get("tags") or []]
+            following = re.search(r'<([^>]+)>;\s*rel="?next"?', headers.get("link", ""))
+            if not following:
+                return found
+            # The token is only for this registry, so a link to another host is not followed.
+            url = urllib.parse.urljoin(url, following[1])
+            if urllib.parse.urlsplit(url)[:2] != ("https", host):
+                raise SourceUnavailable(f"{host} named a next page of {path} on another host")
+        raise SourceUnavailable(f"{host} lists more than {self.PAGES} pages of tags for {path}")
 
 
 class Trivy:

@@ -73,7 +73,7 @@ def qualify(directory: pathlib.Path) -> None:
     (root / "index.html").write_text("ok")
     (directory / "origin.conf").write_text("server { listen 80; location / { default_type application/json; return 200 '{\"ok\":true}'; } }\n")
     run("docker", "rm", "-f", ORIGIN, check=False)
-    run("docker", "run", "-d", "--name", ORIGIN, "--network", rules.EDGE_NETWORK, "-v", f"{directory / 'origin.conf'}:/etc/nginx/conf.d/default.conf:ro", "nginx:1.31.9-alpine")
+    run("docker", "run", "-d", "--name", ORIGIN, "--network", rules.EDGE_NETWORK, "-v", f"{directory / 'origin.conf'}:/etc/nginx/conf.d/default.conf:ro", "nginx:1.31.11-alpine")
     ended = int(time.time()) + 5
     config = {"paths": ["/api"], "issuer": "https://issuer.test", "audience": "orders", "leeway_seconds": 5, "keys": [
         {"kid": "rsa-1", "alg": "RS256", "pem": public_pem(RSA_KEY), "expires_at": None},

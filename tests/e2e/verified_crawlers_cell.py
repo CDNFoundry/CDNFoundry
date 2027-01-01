@@ -24,7 +24,7 @@ import time
 from ip_lists_cell import compile_list, write_runtime
 from managed_waf import IMAGE, host, run
 
-NGINX = os.environ.get("CDNF_ORIGIN_IMAGE", "nginx:1.31.9-alpine")
+NGINX = os.environ.get("CDNF_ORIGIN_IMAGE", "nginx:1.31.11-alpine")
 PYTHON = os.environ.get("CDNF_CLIENT_IMAGE", "python:3.13-alpine3.22")
 RUN_ID = f"cdnf-e2e-crawlers-{os.getpid()}"
 CELL, ORIGIN, CLIENT = f"{RUN_ID}-cell", f"{RUN_ID}-origin", f"{RUN_ID}-client"

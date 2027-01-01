@@ -417,12 +417,15 @@ test('rollout settings are saved on their own page, not on Upgrade', async ({ pa
     await navigate(page, 'Rollout');
     await expect(page).toHaveURL(/\/rollout$/);
     await page.getByLabel('Rollout mode').selectOption({ label: 'In waves' });
+    await expect(page.getByLabel('Take a PoP out of DNS before its restart')).toHaveValue('on');
+    await page.getByLabel('Take a PoP out of DNS before its restart').selectOption({ label: 'No' });
     await page.getByLabel('Soak after each wave (seconds)').fill('60');
     await page.getByRole('button', { name: 'Save rollout settings' }).click();
     await expect(page).toHaveURL(/\/rollout/);
     await expect(page.getByText('Rollout settings saved')).toBeVisible();
     await expect(page.getByLabel('Soak after each wave (seconds)')).toHaveValue('60');
     await expect(page.getByLabel('Rollout mode')).toHaveValue('waves');
+    await expect(page.getByLabel('Take a PoP out of DNS before its restart')).toHaveValue('off');
     await page.getByLabel('Soak after each wave (seconds)').fill('99999');
     await page.getByRole('button', { name: 'Save rollout settings' }).click();
     await expect(page.getByText(/soak_seconds/)).toBeVisible();
@@ -650,6 +653,25 @@ test('a command form opens with the keyboard, runs, and shows its output', async
     await expect(page).toHaveURL(/\/jobs\//);
     await expect(page.getByTestId('job-state')).toContainText('Finished', { timeout: 30_000 });
     await expect(page.getByTestId('job-log')).toContainText('pop-singapore-a');
+});
+
+test('the key exchange of a direction is changed for one host and set back', async ({ page }) => {
+    await page.goto('/network');
+    const form = page.getByTestId('command-key-exchange-set');
+    const change = async (value: string): Promise<void> => {
+        await page.goto('/network');
+        await form.locator('summary').click();
+        await form.getByLabel('Connections').selectOption({ label: 'Edges to the origins' });
+        await form.getByLabel('Key exchange').selectOption({ label: value });
+        await form.getByLabel('Only this host').selectOption('pop-singapore-a');
+        await expectAccessible(page);
+        await form.getByRole('button', { name: 'Change', exact: true }).click();
+        await expect(page.getByText('Finished')).toBeVisible({ timeout: 30_000 });
+    };
+    await change('Classic only');
+    await expect(page.getByTestId('job-log')).toContainText('"pop-singapore-a": "classic"');
+    await change('Same as the fleet');
+    await expect(page.getByTestId('job-log')).not.toContainText('pop-singapore-a": "classic"');
 });
 
 test('an open command form is accessible, fits the width, and asks for its word', async ({ page }) => {

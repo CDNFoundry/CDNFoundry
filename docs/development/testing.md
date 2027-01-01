@@ -108,6 +108,8 @@ tests/browser/run.sh docs-screenshots.spec.ts docs-domain-features.spec.ts
 tests/browser/run-fleet.sh docs-screenshots.spec.ts
 ```
 
+The full panel suite runs its four projects one after another. With about 8 GB of free memory, `CDNF_BROWSER_PARALLEL=true tests/browser/run.sh` runs them at the same time, each against a stack of its own, and writes one log per project in `/tmp`.
+
 `make docs-check` verifies that the generated captures record the current `VERSION` before building the documentation.
 
 Phone capture cases skip intentionally because documentation images are desktop
@@ -161,6 +163,7 @@ Expensive jobs run separately:
 | `make dev-mmdb-e2e` | `mmdb_provider_outage.py` |
 | `make dev-waf-e2e` | `managed_waf.py` after building the pinned image |
 | `make dev-gateway-e2e` | `gateway_ingress.py` after building the gateway image |
+| `make dev-tls-e2e` | `tls_compatibility.py` and `tls_visibility.py` after building the gateway and cell images |
 
 The scale check creates its own tmpfs PostgreSQL container, migrates a fresh
 `cdnf_scale_qualification` database, and serves a temporary loopback API with
@@ -187,6 +190,23 @@ development database. Allow 4 GiB of tmpfs storage and 2 GiB of database memory.
 
 - A disposable three-backend shared-pool topology must route three Host names to three distinct cells and reject an unrelated hostname.
 - Isolated gateway cases force the normal privileged-port threshold. They verify the non-root file capability, listener-only first-endpoint activation, last-valid recovery, and log suppression for an unchanged candidate error.
+
+### TLS compatibility
+
+`python3 tests/e2e/tls_compatibility.py` sends a fixed list of clients and origins through a real gateway and a real cell, over IPv4 and IPv6. It builds its own network and containers, takes about 30 seconds, and the `CI` workflow runs it for every change.
+
+- Clients that must work: TLS 1.2 with an ECDSA and an RSA certificate, with an older CBC suite and without forward secrecy, then every TLS 1.2 suite by itself; TLS 1.3 with X25519, P-256, P-384 and the hybrid group `X25519MLKEM768`; the hybrid group on a link with an MTU of 1280; and a hello that arrives as small packets or as several TLS records.
+- The suite the edge picks: a client that offers every suite with the oldest first must get an ECDHE suite with AES-GCM, and one that puts ChaCha20 first must get ChaCha20.
+- Clients that must be refused: TLS 1.1, and a name that is not routed.
+- Origins: current TLS, TLS 1.2 only, TLS 1.3 only, TLS 1.2 without forward secrecy, no hybrid support, P-384 only, and a device that drops or resets a hello larger than one packet.
+
+The expected result of each case is written in the script. For example, `client tls12-rsa ipv6` must negotiate TLS 1.2 with P-256 and answer 200. An origin behind a device that refuses the larger hello must answer 200 with X25519, because the cell tries again with the classic key exchange. `--record FILE` writes the results as JSON, to compare two images. It does not test real client networks.
+
+`python3 tests/e2e/tls_visibility.py` checks that the negotiated version and key exchange group are counted for every visitor request, and every handshake with an origin once.
+
+Both scripts take `--classic visitors` and `--classic origins` to run with that direction of the [key exchange](../operations/key-exchange.md) set to classic. `edge_http3.py` and `peer_cache.py` do the same with `CDNF_HTTP3_CLASSIC=1` and `CDNF_PEER_CLASSIC=1`.
+
+`python3 tests/e2e/edge_control_key_exchange.py` starts the edge API with the command Fleet uses for each choice, and checks the group each client gets and that edge certificates still work.
 
 ### Cell inventory
 

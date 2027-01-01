@@ -6,8 +6,8 @@ sources:
     address: 0.0.0.0:9000
     mode: udp
     # Cells send a flood of lines faster than they are read for a moment; the kernel default (212 KB) then drops them.
-    # The kernel caps this at net.core.rmem_max, which Fleet raises.
-    receive_buffer_bytes: 8388608
+    # The kernel caps this at net.core.rmem_max, which Fleet raises to this value.
+    receive_buffer_bytes: 16777216
     decoding: { codec: bytes }
   edge_events:
     type: http_server
@@ -303,6 +303,9 @@ transforms:
       if protocol == "http/2.0" { .server_protocol = "h2" } else if protocol == "http/3.0" { .server_protocol = "h3" } else if starts_with(protocol, "http/1") { .server_protocol = "http/1.1" }
       .ssl_protocol = slice!(to_string(.ssl_protocol) ?? "", 0, 16)
       .ssl_cipher = slice!(to_string(.ssl_cipher) ?? "", 0, 64)
+      # The key exchange group is one of a fixed list; empty means plain HTTP or an edge that does not report it.
+      .tls_group = to_string(.tls_group) ?? ""
+      if !includes(["", "none", "X25519MLKEM768", "X25519", "X448", "P-256", "P-384", "P-521"], .tls_group) { .tls_group = "other" }
       .scheme = slice!(to_string(.scheme) ?? "", 0, 8)
       if .scheme != "http" && .scheme != "https" { .scheme = "" }
       .request_id = slice!(replace(to_string(.request_id) ?? "", r'[^0-9a-zA-Z-]', ""), 0, 64)
@@ -322,6 +325,7 @@ transforms:
       if .security_action != "allow" || .event_type == "security" {
         .security_class = "block"
         if .security_reason == "cache_abuse_detected" { .security_class = "cache_abuse_detected" }
+        else if .security_reason == "domain_rate_exceeded" { .security_class = "domain_rate_exceeded" }
         else if .security_reason == "edge_emergency_mode" { .security_class = "emergency_mode" }
         else if .security_reason == "waf_body_limit" || .waf_body_limit == "exceeded" { .security_class = "waf_body_limit" }
         else if starts_with(.security_reason, "waf") || .waf_action == "block" || .waf_action == "blocked" { .security_class = "waf" }
@@ -356,7 +360,24 @@ transforms:
   request_count_events:
     type: filter
     inputs: [safe_edge_events]
-    condition: .event_type == "request_count"
+    condition: .event_type == "request_count" && !exists(.origin_handshakes)
+  # TLS handshakes with origins travel as count records of zero requests. They become a live counter and are not stored.
+  origin_handshake_events:
+    type: remap
+    inputs: [safe_edge_events]
+    drop_on_abort: true
+    drop_on_error: true
+    source: |
+      if .event_type != "request_count" || !exists(.origin_handshakes) { abort }
+      handshakes = to_int(.origin_handshakes) ?? 0
+      if handshakes < 1 { abort }
+      version = to_string(.origin_tls_version) ?? ""
+      if !includes(["TLSv1.2", "TLSv1.3", "none"], version) { version = "other" }
+      group = to_string(.origin_tls_group) ?? ""
+      if !includes(["none", "X25519MLKEM768", "X25519", "X448", "P-256", "P-384", "P-521"], group) { group = "other" }
+      result = "failed"
+      if .origin_tls_result == "ok" { result = "ok" }
+      . = { "pop": .pop, "region": .region, "edge": .edge_id, "version": version, "group": group, "result": result, "handshakes": handshakes }
   safe_dns_events:
     type: remap
     inputs: [dns_events, decoded_dns_dnstap]
@@ -420,13 +441,20 @@ transforms:
   edge_metric_events:
     type: remap
     inputs: [safe_edge_events]
+    drop_on_abort: true
     drop_on_error: true
     source: |
+      if exists(.origin_handshakes) { abort }
       status = to_int(.status) ?? 0
       status_class = "none"
       if status >= 100 && status < 200 { status_class = "1xx" } else if status >= 200 && status < 300 { status_class = "2xx" } else if status >= 300 && status < 400 { status_class = "3xx" } else if status >= 400 && status < 500 { status_class = "4xx" } else if status >= 500 && status < 600 { status_class = "5xx" }
       cache = upcase(to_string(.cache_status) ?? "")
       if !includes(["HIT", "MISS", "BYPASS", "EXPIRED", "STALE", "UPDATING", "REVALIDATED"], cache) { cache = "NONE" }
+      # A raw row is one request and has no count. Of a missing field, to_int makes 0.
+      requests = 1
+      if .event_type == "request_count" { requests = to_int(.requests) ?? 0 }
+      tls_version = to_string(.ssl_protocol) ?? ""
+      if tls_version == "" || tls_version == "-" { tls_version = "none" } else if !includes(["TLSv1.2", "TLSv1.3"], tls_version) { tls_version = "other" }
       seconds = to_float(.request_time_ms) ?? 0.0
       origin_seconds = null
       if .origin_latency_ms != null { origin_seconds = (to_float(.origin_latency_ms) ?? 0.0) / 1000.0 }
@@ -437,6 +465,7 @@ transforms:
         "edge": .edge_id,
         "status_class": status_class,
         "cache_status": cache,
+        "tls_version": tls_version,
         "security_class": .security_class,
         "tls_reason": .tls_error,
         "bytes_sent": to_int(.bytes_sent) ?? 0,
@@ -445,7 +474,7 @@ transforms:
         "origin_seconds": origin_seconds,
         "origin_failed": .origin_error != "",
         "counted": to_int(.counted) ?? 0,
-        "requests": to_int(.requests) ?? 1
+        "requests": requests
       }
       # Counters follow the count records of a sampled domain, never its raw rows as well.
       if .kind == "request_count" {
@@ -483,6 +512,7 @@ transforms:
     inputs: [edge_request_events]
     metrics:
       - { type: counter, field: requests, increment_by_value: true, name: cdnf_edge_requests_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", status_class: "{{status_class}}", cache_status: "{{cache_status}}" } }
+      - { type: counter, field: requests, increment_by_value: true, name: cdnf_edge_tls_requests_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", version: "{{tls_version}}" } }
       - { type: counter, field: bytes_sent, increment_by_value: true, name: cdnf_edge_bytes_sent_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
       - { type: counter, field: bytes_received, increment_by_value: true, name: cdnf_edge_bytes_received_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}" } }
   edge_duration_metrics:
@@ -510,6 +540,11 @@ transforms:
     inputs: [edge_tls_events]
     metrics:
       - { type: counter, field: kind, name: cdnf_edge_tls_failures_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", reason: "{{tls_reason}}" } }
+  origin_handshake_metrics:
+    type: log_to_metric
+    inputs: [origin_handshake_events]
+    metrics:
+      - { type: counter, field: handshakes, increment_by_value: true, name: cdnf_edge_origin_tls_handshakes_total, tags: { pop: "{{pop}}", region: "{{region}}", edge: "{{edge}}", version: "{{version}}", group: "{{group}}", result: "{{result}}" } }
   dns_metric_events:
     type: remap
     inputs: [customer_dns_events]
@@ -585,7 +620,7 @@ sinks:
     request: { retry_initial_backoff_secs: 1, retry_max_duration_secs: 300, timeout_secs: 10 }
   prometheus:
     type: prometheus_exporter
-    inputs: [internal_metrics, edge_request_metrics, edge_duration_metrics, edge_origin_metrics, edge_origin_failure_metrics, edge_security_metrics, edge_tls_metrics, dns_metrics, udp_receive_drop_metrics]
+    inputs: [internal_metrics, edge_request_metrics, edge_duration_metrics, edge_origin_metrics, edge_origin_failure_metrics, edge_security_metrics, edge_tls_metrics, origin_handshake_metrics, dns_metrics, udp_receive_drop_metrics]
     address: 0.0.0.0:9598
     # Counters of a quiet PoP stay exported; they are bounded by the label sets above.
     flush_period_secs: 3600
@@ -832,6 +867,7 @@ tests:
             source: |-
               assert_eq!(.security_action, "block")
               assert_eq!(.security_reason, "domain_rate_exceeded")
+              assert_eq!(.security_class, "domain_rate_exceeded")
   - name: classify_security_reasons_into_the_fixed_set
     inputs:
       - insert_at: safe_edge_events
@@ -971,11 +1007,14 @@ tests:
           origin_error: "502"
           security_class: ""
           tls_error: ""
+          ssl_protocol: TLSv1.2
     outputs:
       - extract_from: edge_metric_events
         conditions:
           - type: vrl
             source: |-
+              assert_eq!(.requests, 1)
+              assert_eq!(.tls_version, "TLSv1.2")
               assert_eq!(.bytes_received, 340)
               assert_eq!(.status_class, "5xx")
               assert_eq!(.cache_status, "MISS")
@@ -996,6 +1035,40 @@ tests:
             source: |-
               assert_eq!(.requests, 7)
               assert_eq!(.sample_weight, 1)
+  - name: keep_origin_handshakes_out_of_the_request_counts
+    inputs:
+      - insert_at: safe_edge_events
+        type: log
+        log_fields:
+          domain_id: 0
+          event_type: request_count
+          requests: 0
+          origin_handshakes: 3
+          origin_tls_version: TLSv1.3
+          origin_tls_group: made-up
+          origin_tls_result: ok
+    outputs:
+      - extract_from: origin_handshake_events
+        conditions:
+          - type: vrl
+            source: |-
+              assert_eq!(.handshakes, 3)
+              assert_eq!(.version, "TLSv1.3")
+              assert_eq!(.group, "other")
+              assert_eq!(.result, "ok")
+    no_outputs_from: [request_count_events, billing_edge_events, security_edge_events, edge_metric_events]
+  - name: count_every_request_of_a_count_record
+    inputs:
+      - insert_at: edge_metric_events
+        type: log
+        log_fields: { event_type: request_count, pop: pop-a, edge_id: edge-1, status: 200, requests: 7, ssl_protocol: SSLv3, security_class: "", origin_error: "", tls_error: "" }
+    outputs:
+      - extract_from: edge_metric_events
+        conditions:
+          - type: vrl
+            source: |-
+              assert_eq!(.requests, 7)
+              assert_eq!(.tls_version, "other")
   - name: count_a_sampled_row_once
     inputs:
       - insert_at: edge_metric_events

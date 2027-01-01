@@ -80,7 +80,7 @@ These are figures from containers on one host with a small database. They are no
 - The control database is the bundled one. An external PostgreSQL (`DB_URL`, or a `DB_HOST` other than `control-db`) has its own failover.
 - No [two-node control plane](control-plane-high-availability.md). The two ways of keeping the database exclude each other.
 - Two more hosts with Docker: a **standby**, which holds a copy, and a **witness**, which holds no data and only votes. A third, optional **replica** host keeps an asynchronous copy, for example in another region. A replica is never promoted by itself.
-- A private path between the control node and the database nodes. With the [private network](node-connections.md) on, Fleet chooses or builds it; with it off, you provide a private network or VPN. Replication, etcd, and the health checks are not encrypted by CDNFoundry on a private network. Fleet admits only the cluster's own addresses on ports 2379, 2380, 5440, and 8008.
+- A private path between the control node and the database nodes. With the [private network](node-connections.md) on, Fleet chooses or builds it; with it off, you provide a private network or VPN. Replication, etcd, and the health checks are encrypted only inside a tunnel, so turn [encryption between hosts](node-connections.md#encrypt-data-between-hosts) on before you turn failover on. Fleet admits only the cluster's own addresses on ports 2379, 2380, 5440, and 8008.
 - Put the standby in a second failure domain: another host, power feed, and switch. Keep the round trip to it short, because every commit waits for it.
 - A current backup. See [Backup and recovery](backup-and-recovery.md).
 
@@ -187,7 +187,7 @@ Each port is bound to the node's private address only.
 ## Limits
 
 - The control node stays a single point of failure for the gateway, Valkey, the PowerDNS primary and its database, and local files.
-- etcd has no password or TLS. The private network and the firewall protect it.
+- etcd has no password or TLS. The tunnel or private network and the firewall protect it.
 - The standby and the router are fixed: a replica is not a failover target.
 - Failover across two real sites, and the time it takes there, is not measured.
 - Fleet web adds database nodes and shows and changes the cluster on its [Databases](fleet-web.md#databases) page.

@@ -21,7 +21,7 @@ import re
 import shlex
 from typing import Any
 
-from . import clickhouse_cluster, database_cluster, ha, host_network, monitoring_cluster, octane, packet_filter, peer_cache
+from . import clickhouse_cluster, database_cluster, ha, host_network, monitoring_cluster, network, octane, packet_filter, peer_cache
 from .management import nameserver_holders, shared_addresses
 from .node_lifecycle import DNS_ROLES, EDGE_ROLES, MINIMUM_DNS_NODES
 from .object_store import MINIMUM_NODES as MINIMUM_OBJECT_STORE_NODES, kind as object_store_kind, store_nodes
@@ -46,7 +46,7 @@ CLI = "scripts/cdnfoundry-fleet"
 RULES = (
     "dns-node-count", "nameservers-locations", "customer-pair-locations", "shared-address-locations", "edge-pops", "hub-per-region",
     "hub-not-on-pop", "monitoring-off-edge", "monitoring-pair", "clickhouse-spare", "control-standby-location", "database-member-location", "object-store-nodes", "hardware-minimum",
-    "host-network-store", "peer-cache", "private-link-down", "http3-packet-filter",
+    "host-network-store", "peer-cache", "private-link-down", "unencrypted-data-path", "http3-packet-filter",
 )
 
 # What each rule is called on screen. The id stays the stable name in scripts and documentation.
@@ -69,10 +69,12 @@ RULE_TITLES = {
     "host-network-store": "A host network host has no runtime store",
     "http3-packet-filter": "The packet filter may limit HTTP/3",
     "private-link-down": "A link between two nodes is down",
+    "unencrypted-data-path": "Data travels between hosts without encryption",
 }
 
 # The subject of a rule that did not run, shown under "Not checked".
-RULE_TOPICS = {"customer-pair-locations": "Customer nameserver pairs", "hardware-minimum": "Hardware of the hosts"}
+RULE_TOPICS = {"customer-pair-locations": "Customer nameserver pairs", "hardware-minimum": "Hardware of the hosts",
+               "unencrypted-data-path": "Encryption of data between hosts"}
 
 # How each role is installed. `node add` is the command that installs a node already in the plan; the two roles it does not
 # install have their own path, because the first control node starts the control plane and a usage node holds a database.
@@ -530,6 +532,23 @@ def _links_down(links: dict[str, Any] | None) -> list[dict[str, Any]]:
     return out
 
 
+def _unencrypted_data(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Databases, caches, queues, and application servers on two hosts without a WireGuard path Fleet knows of."""
+    pairs = network.unencrypted(state)
+    fixes = {"": ("Accept a network plan with encryption. The services move to a WireGuard tunnel and reconnect once.", f"{CLI} network apply --encrypt on"),
+             "standby": (network.HELD_PATHS["standby"], f"{CLI} control remove-standby"),
+             "database": (network.HELD_PATHS["database"], f"{CLI} database status")}
+    out = []
+    for held, (fix, command) in fixes.items():
+        names = [name.split("|") for name, service in pairs.items() if service == held]
+        # A running service that already chose a tunnel is not listed; without encryption turned on, one plan covers the rest.
+        if names:
+            out.append(_finding("unencrypted-data-path", WARNING, sorted({node for pair in names for node in pair}),
+                                f"Database, cache, or application data between {_join([' and '.join(pair) for pair in names[:6]])}{' and more' if len(names) > 6 else ''} "
+                                "is not encrypted by CDNFoundry. Anyone who can read that network can read it.", fix, command=command))
+    return out
+
+
 # -- the review --------------------------------------------------------------------------------------------
 def _peer_cache(state: dict[str, Any]) -> list[dict[str, Any]]:
     """A PoP with the shared cache on whose hosts no longer qualify: its bundles render without it."""
@@ -574,6 +593,10 @@ def review(state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = N
     findings += _peer_cache(state)
     findings += _host_network_store(state)
     findings += _links_down(links)
+    if network.encryption_choice(state).get("encrypt") is False:
+        skipped.append({"rule": "unencrypted-data-path", "topic": RULE_TOPICS["unencrypted-data-path"], "reason": "Encryption between hosts was turned off for this fleet."})
+    else:
+        findings += _unencrypted_data(state)
     findings += _http3_packet_filter(state)
     unread = sorted(n for n, v in state["nodes"].items() if v["role"] in HARDWARE_MINIMUMS and v.get("enabled", True) and not hardware.get(n))
     if unread:

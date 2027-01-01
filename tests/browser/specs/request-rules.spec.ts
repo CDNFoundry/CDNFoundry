@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectAccessible, settle, signIn, userPassword } from './helpers';
+import { expectAccessible, openTab, settle, signIn, userPassword } from './helpers';
 
 // The Rules tab on a domain page: each type's list read in words, its sheet with examples and tooltips, and its presets.
 
@@ -9,7 +9,7 @@ async function openRules(page: Page): Promise<void> {
     await settle(page);
     await page.locator('table tbody tr a').first().click();
     await settle(page);
-    await page.getByRole('tab', { name: /^Rules/ }).click();
+    await openTab(page.getByRole('tab', { name: /^Rules/ }));
     await settle(page);
 }
 
@@ -93,7 +93,7 @@ test('the presets explain what they write and ask only for what they need', asyn
 
 async function openType(page: Page, tab: RegExp): Promise<void> {
     await openRules(page);
-    await page.locator('.fi-resource-relation-manager').getByRole('button', { name: tab }).click();
+    await openTab(page.locator('.fi-resource-relation-manager').getByRole('button', { name: tab }));
     await settle(page);
 }
 
@@ -119,7 +119,7 @@ test('one click switches the rule type, active indicator, create action, and pre
         [/^URL rewrites/, 'Add rewrite', 'Add a path prefix before the origin'],
     ] as const) {
         const button = manager.locator('.fi-tabs').getByRole('button', { name: tab });
-        await button.click();
+        await openTab(button);
         await expect(button).toHaveAttribute('aria-pressed', 'true');
         await expect(button).toHaveClass(/\bfi-active\b/);
         await expect(manager.locator('button[aria-pressed="true"]')).toHaveCount(1);

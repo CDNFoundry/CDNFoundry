@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import shlex
+import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -373,3 +376,124 @@ def test_monitoring_members_need_no_entered_address_once_the_network_is_on(store
     assert f"--cluster.advertise-address={member}:9094" in (bundles / "obs-1/generated/monitoring/alertmanager-start.sh").read_text()
     pair = network.reach(state, "obs-eu", "edge-eu")
     assert f"{pair}:9100" in (bundles / "obs-eu/generated/prometheus-node-targets.yml").read_text()
+
+
+def data_pair(store: FleetState, tmp_path: Path, hosts: Hosts) -> FleetEngine:  # noqa: F811
+    """A control node with a DNS node and an application node in one private network."""
+    add(store, control("10.20.0.1"))
+    add(store, node("dns-1", "dns", "203.0.113.11"))
+    add(store, app("app-1", 1))
+    monitored(store)
+    hosts.private = {"control-1": [("10.20.0.1", "a")], "dns-1": [("10.20.0.2", "a")], "app-1": [("10.20.0.11", "a")]}
+    return engine(store, tmp_path, hosts)
+
+
+def unencrypted_findings(store: FleetState) -> list[list[str]]:
+    return [f["nodes"] for f in topology.review(store.load())["findings"] if f["rule"] == "unencrypted-data-path"]
+
+
+def test_a_network_set_up_for_the_first_time_encrypts_data_and_leaves_other_pairs_private(store, tmp_path) -> None:  # noqa: F811
+    fleet = data_pair(store, tmp_path, Hosts())
+    assert unencrypted_findings(store) == [["app-1", "control-1"]], "without the network the review names the pair"
+    fleet.network_ops().apply(redeploy=False)
+    section = store.load()["features"]["network"]
+    assert section["encrypt"] is True
+    data, metrics = section["links"]["app-1|control-1"], section["links"]["control-1|dns-1"]
+    assert (data["path"], data["encrypted"]) == ("tunnel", True), "the entered address is not used for database traffic"
+    assert metrics["path"] == "private" and "encrypted" not in metrics
+    assert unencrypted_findings(store) == []
+    assert f"control-db={data['addresses']['control-1']}" in compose(render(store, tmp_path), "app-1")["core"]["extra_hosts"]
+
+
+def test_a_running_network_keeps_its_paths_until_the_operator_chooses_and_can_go_back(store, tmp_path) -> None:  # noqa: F811
+    fleet = data_pair(store, tmp_path, Hosts())
+    state = store.load()
+    state["features"]["network"] = {"enabled": True}
+    store._write(state)
+    ops = fleet.network_ops()
+
+    def path() -> str:
+        return store.load()["features"]["network"]["links"]["app-1|control-1"]["path"]
+
+    ops.apply(redeploy=False)
+    assert path() == "entered" and "encrypt" not in store.load()["features"]["network"]
+    assert unencrypted_findings(store) == [["app-1", "control-1"]]
+    assert any(line.endswith(", not encrypted") for line in ops.plan()[0].describe())
+    ops.apply(encrypt=True, redeploy=False)
+    assert path() == "tunnel"
+    ops.apply(redeploy=False)
+    assert path() == "tunnel", "a later change keeps the choice"
+    ops.apply(encrypt=False, redeploy=False)
+    assert path() == "entered"
+    review = topology.review(store.load())
+    assert unencrypted_findings(store) == [] and any(s["rule"] == "unencrypted-data-path" for s in review["skipped"])
+    ops.rollback()
+    assert path() == "tunnel" and store.load()["features"]["network"]["encrypt"] is True
+
+
+def test_a_hand_made_tunnel_already_encrypts_the_data(store, tmp_path) -> None:  # noqa: F811
+    hosts = Hosts()
+    fleet = data_pair(store, tmp_path, hosts)
+    plain = hosts.facts
+    hosts.facts = lambda name: {**plain(name), "addresses": [{**a, "interface": "wg0", "kind": "wireguard"} for a in plain(name)["addresses"]]}
+    plan, _ = fleet.network_ops().plan()
+    assert (plan.links["app-1|control-1"]["path"], plan.links["app-1|control-1"]["encrypted"]) == ("entered", True)
+
+
+def test_a_running_standby_and_a_running_cluster_keep_the_addresses_they_know_each_other_by(store) -> None:  # noqa: F811
+    add(store, node("control-1", "control", "203.0.113.10"))
+    for name, kind, last in (("db-1", "standby", 21), ("db-2", "witness", 22)):
+        add(store, {**node(name, "database", f"203.0.113.{last}"), "database_member": kind, "private_address": f"10.0.0.{last}"})
+    state = store.load()
+    state["nodes"]["control-1"]["private_address"] = "10.0.0.10"
+    facts = {name: {"mtu": 1500} for name in state["nodes"]}
+
+    def paths(**section) -> tuple[set[str], network.Plan]:
+        state["features"]["network"] = {"enabled": True, **section}
+        plan = network.choose(state, facts, {})
+        assert plan.refusals == []
+        return {link["path"] for link in plan.links.values() if "database" in link["groups"]}, plan
+
+    state["features"]["database_cluster"] = {"active": True}
+    found, plan = paths(encrypt=True)
+    assert found == {"entered"} and "Turn failover off" in plan.notes[0]
+    state["features"]["database_cluster"] = {}
+    found, plan = paths(encrypt=True)
+    assert found == {"tunnel"} and plan.notes == []
+    # Formed on the tunnel, the cluster stays there when encryption is turned off: its members know each other by those addresses.
+    state["features"]["database_cluster"] = {"active": True}
+    assert paths(encrypt=False, links=plan.links, nodes=plan.nodes, next_index=plan.next_index)[0] == {"tunnel"}
+
+    state["features"]["database_cluster"] = {}
+    for name in ("db-1", "db-2"):
+        del state["nodes"][name]
+    state["nodes"]["control-2"] = {**state["nodes"]["control-1"], "name": "control-2", "public_ipv4": "203.0.113.20"}
+    facts["control-2"] = {"mtu": 1500}
+    for addresses, expected in ((("10.0.0.10", "10.0.0.20"), "entered"), (("10.213.0.1", "10.213.0.2"), "tunnel")):
+        state["ha"] = {"mode": "two-node", "active": "control-1", "standby": "control-2",
+                       "replication_address": dict(zip(("control-1", "control-2"), addresses))}
+        for encrypt in (True, False):
+            state["features"]["network"] = {"enabled": True, "encrypt": encrypt}
+            plan = network.choose(state, facts, {"control-1|control-2": ("10.0.0.10", "10.0.0.20", False)})
+            assert plan.links["control-1|control-2"]["path"] == expected
+            assert bool(plan.notes) == (encrypt and expected == "entered")
+
+
+def test_a_new_proof_listener_replaces_the_one_an_earlier_attempt_left(tmp_path) -> None:
+    """A tunnel is tried over one IP version and then the other, and one host serves several pairs on the same address and port."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = str(probe.getsockname()[1])
+    host = [sys.executable, str(ROOT / "scripts/cdnfoundry_fleet/network_host.py")]
+    environment = {**os.environ, "CDNF_NETWORK_DIR": str(tmp_path)}
+    listeners = []
+    try:
+        for token in ("left-over", "wanted"):
+            listeners.append(subprocess.Popen([*host, "serve", "127.0.0.1", port, token, "20"], stdout=subprocess.PIPE, text=True, env=environment))
+            assert listeners[-1].stdout.readline() == "listening\n"
+        checked = subprocess.run([*host, "check", "127.0.0.1", "127.0.0.1", port, "wanted", "6"], capture_output=True, text=True, check=False, env=environment)
+        assert checked.returncode == 0, checked.stderr
+        assert listeners[0].wait(5) != 0 and listeners[1].wait(5) == 0
+    finally:
+        for process in listeners:
+            process.kill()

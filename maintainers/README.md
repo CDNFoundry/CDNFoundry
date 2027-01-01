@@ -26,6 +26,8 @@ These are the project's internal records and plans for maintainers. They are not
 
 ## Dated qualification, performance and staging records
 
+- [completed-items-2-15.md](records/completed-items-2-15.md): what was built for 2.15.0 from the security modernization plan, and what is not proven.
+- [dnssec-evaluation.md](records/dnssec-evaluation.md): prototype, measurements and recommendation for signing zones.
 - [completed-items-2-12.md](records/completed-items-2-12.md): design, measurements and status of the items built for 2.9.0 to 2.12.0.
 - [assistant-development-qualification.md](records/assistant-development-qualification.md)
 - `records/evidence/`: raw evidence from dated runs

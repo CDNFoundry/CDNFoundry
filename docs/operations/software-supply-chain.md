@@ -38,6 +38,26 @@ Vector uses the official `timberio/vector` image. Vector 0.58 disables environme
 
 Grafana loads the ClickHouse data source plugin from a pinned download. An init step in `compose.prod.yml` fetches `grafana-clickhouse-datasource` 4.21.3 and checks its SHA-256 before unpacking it.
 
+## Signatures of upstream images {#upstream-signatures}
+
+A digest pins which image is used. It does not say who made it. Where the publisher signs its images, CI also checks that the pinned digest carries a signature from that publisher's own release workflow. For example, if somebody pinned a digest of `powerdns/dnsdist-21` that PowerDNS did not build, CI fails before a release can contain it.
+
+| Image | Signature |
+| --- | --- |
+| `aquasec/trivy`, `chrislusf/seaweedfs`, `powerdns/dnsdist-21`, `powerdns/pdns-auth-51` | Checked on every CI run |
+| `gcr.io/projectsigstore/cosign` | Not checked. It is the tool that checks the others, so only its digest is pinned |
+| Every other upstream image | Not signed by its publisher, or signed in a way `cosign` does not find. Only the digest protects it |
+
+`security/upstream-images.json` holds the exact signer of each signed image and the date each unsigned one was last looked up. The result for every image is in the summary of the CI run. The check runs only in CI. It never stops a deployment.
+
+When you add an upstream image, add it to that file. To see whether a publisher has started to sign, run:
+
+```bash
+python3 scripts/ci/image_signatures.py --verify --search
+```
+
+It needs `cosign` and access to the registries. It fails when an image listed as unsigned has a signature now.
+
 ## Verify a release
 
 For a tagged release, download `release-manifest.json` and
@@ -201,7 +221,8 @@ name it in the page that documents the service.
 
 1. Resolve the exact multi-platform manifest digest from the upstream registry
    and review the publisher/release notes.
-2. Change the readable tag and `@sha256:` together. Never update a digest alone
+2. Change the readable tag and `@sha256:` together. CI then checks the
+   [publisher's signature](#upstream-signatures) where there is one. Never update a digest alone
    without confirming what it identifies.
 3. For Git source inputs, resolve the signed release tag to its full commit SHA.
    For archives, download over HTTPS and update the committed SHA-256 only after

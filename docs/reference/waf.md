@@ -170,7 +170,7 @@ How a request is compared:
 
 A rich-text editor posts HTML to `/editor`: the cross-site scripting rules stop there, and SQL injection rules still run on it. A bulk import accepts quotes in POST bodies under `/import/`: rule 942100 stops there for POST only.
 
-Limits: the inline fallback that inspects a request when the scoring listener fails does not know the scope, so it runs the unadjusted rules, as it does for Turn off. A saved entry is bounded by the catalog: a rule or category the pinned ruleset does not have is refused. The change is a revisioned domain update; an Off domain carries none.
+Limits: when the scoring listener fails, a second engine inside the cell inspects the request. It leaves out the same rules and categories for that request, so a tuned domain does not start to block what it allowed. A saved entry is bounded by the catalog: a rule or category the pinned ruleset does not have is refused. The change is a revisioned domain update; an Off domain carries none.
 
 ## A full tuning object
 

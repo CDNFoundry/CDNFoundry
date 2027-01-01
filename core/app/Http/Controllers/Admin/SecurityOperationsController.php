@@ -23,14 +23,16 @@ class SecurityOperationsController extends Controller
     public function quarantine(Request $request, Domain $domain): JsonResponse
     {
         abort_unless($domain->dnsRecords()->where('mode', 'proxied')->exists(), 409, 'Only a proxied domain can be quarantined.');
-        $pool = EdgePool::query()->where('enabled', true)->where('withdrawn', false)->where('kind', 'quarantine')->orderBy('id')->firstOrFail();
+        $pool = EdgePool::serving('quarantine');
+        abort_if($pool === null, 409, EdgePool::noneServing('quarantine'));
 
         return $this->state($request, $domain, 'quarantined', $pool);
     }
 
     public function returnToNormal(Request $request, Domain $domain): JsonResponse
     {
-        $pool = EdgePool::query()->where('enabled', true)->where('withdrawn', false)->where('kind', 'shared')->orderBy('id')->firstOrFail();
+        $pool = EdgePool::serving('shared');
+        abort_if($pool === null, 409, EdgePool::noneServing('shared'));
 
         return $this->state($request, $domain, 'recovering', $pool);
     }

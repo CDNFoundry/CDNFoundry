@@ -7,6 +7,8 @@ use App\Jobs\LookupInternetResource;
 use App\Jobs\MeasureNetwork;
 use App\Jobs\ReadTargetRouting;
 use App\Models\Edge;
+use App\Models\EdgePool;
+use App\Models\EdgePoolEndpoint;
 use App\Models\EdgeTask;
 use App\Models\NetworkEvent;
 use App\Models\NetworkIncident;
@@ -20,6 +22,7 @@ use App\Support\EdgeCertificateAuthority;
 use App\Support\Internet\IncidentRules;
 use App\Support\Internet\InternetIntelligence;
 use App\Support\Internet\MeasurementData;
+use App\Support\Internet\Measurements;
 use App\Support\Internet\PublicSourceException;
 use App\Support\Internet\RouteObserver;
 use App\Support\Internet\RoutingSources;
@@ -512,6 +515,24 @@ class InternetIntelligenceTest extends TestCase
     private function target(string $kind = 'address', string $value = '8.8.8.8', array $values = []): NetworkTarget
     {
         return NetworkTarget::query()->create(['kind' => $kind, 'value' => $value, 'checks' => ['ping', 'tcp', 'trace', 'http'], 'expected_origins' => [], ...$values])->refresh();
+    }
+
+    public function test_a_domain_on_this_cdn_can_be_measured_on_the_ports_visitors_use(): void
+    {
+        $edge = $this->edge('edge-a', 'europe');
+        $pool = EdgePool::query()->where('kind', 'shared')->firstOrFail();
+        EdgePoolEndpoint::query()->create(['edge_pool_id' => $pool->id, 'edge_id' => $edge->id, 'ipv4' => '8.8.4.4']);
+
+        $this->assertSame(['8.8.4.4'], OriginData::resolveForMeasurement('8.8.4.4'));
+        $this->assertSame(1, Measurements::dispatch('address', '8.8.4.4', ['tcp'], 443, 'https', null, null));
+        foreach ([fn () => OriginData::resolveAndValidate('8.8.4.4'), fn () => Measurements::dispatch('address', '8.8.4.4', ['tcp'], 22, 'https', null, null), fn () => OriginData::resolveForMeasurement('10.0.0.1')] as $refused) {
+            try {
+                $refused();
+                $this->fail('An origin, another port and an internal address stay refused.');
+            } catch (ValidationException) {
+                $this->assertSame(1, EdgeTask::query()->count());
+            }
+        }
     }
 
     private function diagnose(string $value): Operation

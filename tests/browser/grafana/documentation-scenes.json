@@ -694,13 +694,28 @@
       {
         "name": "grafana-tls-posture-2",
         "top": 20,
-        "height": 308,
+        "height": 840,
         "anchor": {
           "id": 10,
           "y": 20
         },
         "panels": [
-          10
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      {
+        "name": "grafana-tls-posture-3",
+        "top": 42,
+        "height": 308,
+        "anchor": {
+          "id": 14,
+          "y": 42
+        },
+        "panels": [
+          14
         ]
       }
     ]

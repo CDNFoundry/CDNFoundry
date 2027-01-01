@@ -9,6 +9,7 @@ use App\Models\Domain;
 use App\Models\Operation;
 use App\Models\TlsCertificate;
 use App\Models\TlsOrder;
+use App\Support\StrictTransport;
 use App\Support\UploadedCertificate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,6 +44,7 @@ class TlsController extends Controller
         $data = $request->validate(['mode' => ['required', 'in:managed,custom,disabled']]);
         DB::transaction(function () use ($domain, $data, $request): void {
             $locked = Domain::query()->lockForUpdate()->findOrFail($domain->id);
+            StrictTransport::refuseWithoutTls($locked, $data['mode']);
             $certificateId = $data['mode'] === 'custom'
                 ? $locked->tlsCertificates()->where('kind', 'custom')->where('status', 'active')->where('expires_at', '>', now())->latest('activated_at')->value('id')
                 : ($data['mode'] === 'managed' ? $locked->tlsCertificates()->where('kind', 'managed')->where('status', 'active')->where('expires_at', '>', now())->latest('activated_at')->value('id') : $locked->active_tls_certificate_id);

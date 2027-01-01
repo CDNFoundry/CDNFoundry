@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from . import application, monitoring_cluster as cluster
+from . import application, key_exchange, monitoring_cluster as cluster
 from .common import RenderError, atomic_write
 
 RULES_SOURCE = Path("docker/prometheus")
@@ -237,7 +237,7 @@ def write_files(renderer: Any, state: dict[str, Any], node: dict[str, Any], serv
         write("grafana-datasources.yml", cluster.dump(cluster.grafana_datasources(state, load("docker/grafana/provisioning/datasources/datasources.yml"), name)))
         write("grafana-contact-points.yml", cluster.dump(cluster.grafana_contact_points(state, load("docker/grafana/provisioning/alerting/contact-points.yml"), name)))
     if "loki-gateway" in services:
-        write("Caddyfile.loki", cluster.loki_gateway_config())
+        write("Caddyfile.loki", cluster.loki_gateway_config(key_exchange.gateway_curves(state, name)))
     if "log-collector" in services:
         copies = cluster.loki_peers(state, load("docker/vector/operational.yaml"), name)
         if copies:

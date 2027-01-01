@@ -42,6 +42,7 @@ printf '{"node":"%s","role":"%s","control_db":%s,"pdns_db":%s,"valkey":%s,"files
     "$(database_json control-db cdnf cdnf)" "$(database_json pdns-db pdns pdns)" "$(valkey_json)"
 printf '"edge_identity_ca_certificate":"%s",' "$(fingerprint pki/edge-identity-ca.crt)"
 printf '"edge_identity_ca_private_key":"%s",' "$(fingerprint pki/edge-identity-ca.key)"
+printf '"edge_identity_next_ca_private_key":"%s",' "$(fingerprint pki/edge-identity-next-ca.key)"
 printf '"edge_server_ca_certificate":"%s",' "$(fingerprint pki/edge-server-ca.crt)"
 printf '"edge_proxy_secret":"%s",' "$(fingerprint secrets/edge-proxy-secret.conf)"
 printf '"valkey_password":"%s",' "$(fingerprint secrets/valkey.conf 's/^requirepass //p')"

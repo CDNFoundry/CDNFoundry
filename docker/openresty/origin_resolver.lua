@@ -11,13 +11,13 @@ local resolver = require "resty.dns.resolver"
 -- Docker's embedded DNS, or the host's resolvers for a cell on the host network (EDGE_RESOLVERS).
 local nameservers = {}
 for address in (os.getenv("EDGE_RESOLVERS") or "127.0.0.11"):gmatch("%S+") do nameservers[#nameservers + 1] = address end
-local lrucache = require "resty.lrucache"
+local lru = require "lru"
 
 local M = {}
 
 local TTL_CEILING = 300
 local MAXIMUM_RECORDS = 64
-local cache = assert(lrucache.new(1024))
+local cache = assert(lru.new(1024))
 
 local function first_allowed(addresses, blocked, networks, blocked_networks, denied)
     for _, address in ipairs(addresses) do

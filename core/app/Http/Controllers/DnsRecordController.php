@@ -55,7 +55,7 @@ class DnsRecordController extends Controller
         });
         $this->queueReconciliation($domain, $request);
 
-        return DnsRecordResource::make($record)->response()->setStatusCode(201);
+        return DnsRecordResource::make($record)->additional($this->notices($request, $record))->response()->setStatusCode(201);
     }
 
     public function show(Domain $domain, DnsRecord $record): DnsRecordResource
@@ -89,7 +89,14 @@ class DnsRecordController extends Controller
         });
         $this->queueReconciliation($domain, $request);
 
-        return DnsRecordResource::make($updated);
+        return DnsRecordResource::make($updated)->additional($this->notices($request, $updated));
+    }
+
+    private function notices(Request $request, DnsRecord $record): array
+    {
+        $notice = OriginData::omissionNotice(OriginData::unverifiedByOmission($request->input('origin'), $record->origin, 'origin'));
+
+        return $notice === [] ? [] : ['meta' => $notice];
     }
 
     public function destroy(Request $request, Domain $domain, DnsRecord $record): JsonResponse

@@ -15,7 +15,7 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import TYPE_CHECKING, Any, Callable, Protocol
 
 from . import impact
 from . import rollout as ro
@@ -25,6 +25,9 @@ from .progress import Tracker, plan_steps
 from .ssh import SshError, Target
 from .checks import dns_port_conflicts
 from .validators import validate_node_config
+
+if TYPE_CHECKING:
+    from .upgrade_drain import UpgradeDrain
 
 # Telemetry and monitoring go last: serving never depends on them.
 # The usage database starts before the control plane, whose migration step connects to it.
@@ -188,6 +191,7 @@ def decode_live(detail: str) -> list[tuple[str, str]]:
 
 
 PARALLEL_KINDS = ("pin", "prereq", "import", "prepull")  # per-host work that touches nothing a host serves, so all hosts do it at once
+DRAIN_KINDS = ("drain", "undrain")  # not part of what a plan changes, so a run with and one without them resume each other
 HOST_WORKERS = 6
 IMAGE_WORKERS = 4
 PULL_HEARTBEAT_SECONDS = 20
@@ -206,7 +210,7 @@ class Transport(Protocol):
 class Step:
     id: str
     node: str
-    kind: str  # pin | prereq | enroll | provision | import | prepull | upload | validate | activate | activate_firewall | activate_files | activate_live | gate | rollback | switchover
+    kind: str  # pin | prereq | enroll | provision | import | prepull | upload | validate | drain | undrain | activate | activate_firewall | activate_files | activate_live | gate | rollback | switchover
     detail: str = ""
 
     def label(self) -> str:
@@ -224,7 +228,7 @@ class Plan:
     def id(self) -> str:
         import hashlib
 
-        return hashlib.sha256(json.dumps([self.action, self.target_release, [s.id for s in self.steps]]).encode()).hexdigest()[:16]
+        return hashlib.sha256(json.dumps([self.action, self.target_release, [s.id for s in self.steps if s.kind not in DRAIN_KINDS]]).encode()).hexdigest()[:16]
 
     def describe(self) -> list[str]:
         out = [f"{self.action} to {self.target_release}"]
@@ -246,7 +250,8 @@ def order_nodes(nodes: dict[str, dict[str, Any]], *, ha_standby: str | None = No
 
 
 def plan_upgrade(nodes: dict[str, dict[str, Any]], current: dict[str, Any] | None, target: dict[str, Any], *, ha_standby: str | None = None,
-                 canary: str | None = None, imports: bool = False) -> Plan:
+                 canary: str | None = None, imports: bool = False, drain: bool = False) -> Plan:
+    """`drain` takes each PoP out of DNS for its restart (see upgrade_drain)."""
     d = mf.diff(current, target)
     plan = Plan("upgrade", target["release"])
     names = order_nodes(nodes, ha_standby=ha_standby)
@@ -271,8 +276,13 @@ def plan_upgrade(nodes: dict[str, dict[str, Any]], current: dict[str, Any] | Non
         plan.steps.append(Step(f"{name}:validate", name, "validate"))
         if role == "control" and ha_standby and name != ha_standby:
             plan.steps.append(Step(f"{name}:switchover", name, "switchover", "planned switchover before upgrading the old active node"))
+        drained = drain and role in {"edge", "dns-edge"}
+        if drained:
+            plan.steps.append(Step(f"{name}:drain", name, "drain", "out of DNS"))
         plan.steps.append(Step(f"{name}:activate", name, "activate"))
         plan.steps.append(Step(f"{name}:gate", name, "gate"))
+        if drained:
+            plan.steps.append(Step(f"{name}:undrain", name, "undrain", "back into DNS"))
     return plan
 
 
@@ -323,7 +333,9 @@ class Engine:
         archives: list[Path] | None = None,
         refresh: Callable[[str], list[tuple[str, str, tuple[str, ...]]]] | None = None,
         returned: Callable[[str], None] | None = None,
+        drain: UpgradeDrain | None = None,
     ) -> None:
+        self.drain = drain
         self.returned = returned  # told of a host that a rollout in waves put back, so it is not remembered as running the change
         self.preflight, self.archives = preflight, archives or []
         # The (service, action, files) of each service of a node that reads bundle files only at start or reload (see start_commands).
@@ -359,6 +371,7 @@ class Engine:
         state = self.journal.load(self.journal_key(plan))
         done: list[str] = list(state["done"])
         upgraded: list[str] = []
+        last = {step.node: step.id for step in plan.steps}
         track = self.progress
         self._log = log
         if track:
@@ -375,7 +388,12 @@ class Engine:
                 if track:
                     track.step(step.id, "skipped", "already done in an earlier run")
                 continue
-            if track and track.cancel_requested:
+            # A host that left DNS and was restarted is finished first; one that only left DNS goes back unchanged.
+            restarted = f"{step.node}:drain" in done and step.kind in {"gate", "undrain"}
+            if track and track.cancel_requested and not restarted:
+                if step.kind == "activate" and f"{step.node}:drain" in done:
+                    self._return_to_dns(step.node, log)
+                    state["done"] = [sid for sid in done if sid != f"{step.node}:drain"]
                 self.journal.save(state)
                 return Outcome(False, done, step.id, "Stopped by the operator before this step (run the action again to resume)")
             if track:
@@ -392,7 +410,13 @@ class Engine:
                 track.step(step.id, "ok" if ok else "failed", detail)
             state["log"].append({"at": utc_now(), "step": step.id, "ok": ok, "detail": detail})
             log(f"{step.label()}: {'ok' if ok else 'FAILED'} {detail}".strip())
+            if not ok and step.kind == "undrain":
+                # The host runs the new release and passed its gate. Only DNS is left, so nothing is rolled back and the rerun repeats this step.
+                self.journal.save(state)
+                return Outcome(False, done, step.id, detail)
             if not ok:
+                if step.kind == "drain":
+                    self._return_to_dns(step.node, log)
                 # Before the swap the node still runs its old release; there is nothing to undo on it.
                 swapped = step.kind in {"activate", "activate_firewall", "activate_files", "activate_live", "gate"}
                 rolled = self._rollback([step.node] if swapped else [], upgraded if not self.mixed_versions_ok else [], log)
@@ -406,8 +430,8 @@ class Engine:
             self.journal.save(state)
             if step.kind == "gate":
                 upgraded.append(step.node)
-                if step.node == hold_after and any(s.kind == "gate" and s.node not in upgraded for s in plan.steps):
-                    return Outcome(False, done, None, f"{step.node} runs the update; the other hosts wait", held=True)
+            if step.id == last[step.node] and step.node == hold_after and any(s.kind == "gate" and s.node not in upgraded for s in plan.steps):
+                return Outcome(False, done, None, f"{step.node} runs the update; the other hosts wait", held=True)
         return Outcome(True, done)
 
     def apply_waves(self, plan: Plan, manifest: dict[str, Any], waves: list[ro.Wave], settings: dict[str, Any], record: ro.Record, *,
@@ -464,9 +488,14 @@ class Engine:
                         self.journal.save(state)
                 if not ok:
                     swapped = step.kind in {"activate", "activate_firewall", "activate_files", "activate_live", "gate"} and not transport
+                    if step.kind == "drain":
+                        self._return_to_dns(node, log)
+                    elif transport and self.drain:
+                        self.drain.lost(node, log)
                     rolled = self._rollback([node] if swapped else [], [], log)
                     with lock:
-                        prune(node)
+                        if step.kind != "undrain":  # the host is finished but for DNS, so the rerun repeats only that
+                            prune(node)
                         self.journal.save(state)
                         failures.append((step.id, detail, rolled))
                     return False
@@ -479,7 +508,7 @@ class Engine:
                 continue
             record.mark(index, "running")
             log(f"Wave {index + 1} of {len(waves)} ({wave.name}): {len(wave.hosts)} host(s)")
-            todo = [h for h in wave.hosts if f"{h}:gate" not in done]
+            todo = [h for h in wave.hosts if h not in steps_of or steps_of[h][-1].id not in done]
             cancelled = lambda: bool(track and track.cancel_requested)  # noqa: E731
             left = ro.run_bounded(todo, update_host, self.nodes, sizes, settings, parallel=wave.parallel, stop=cancelled)
             if left:
@@ -726,6 +755,10 @@ class Engine:
             if ok and self.preflight and manifest.get("component") and role in {"edge", "dns-edge"}:
                 return self.preflight(step.node, manifest)
             return ok, detail
+        if step.kind == "drain":
+            return self.drain.out(step.node, self._log) if self.drain else (True, "")
+        if step.kind == "undrain":
+            return self.drain.back(step.node, self._log) if self.drain else (True, "")
         if step.kind == "switchover":
             if self.switchover:
                 self.switchover(step.node)
@@ -782,6 +815,8 @@ class Engine:
                 )
             except SshError as exc:
                 log(f"{node}: rollback interrupted: {exc}")
+                if self.drain:
+                    self.drain.lost(node, log)
                 continue
             detail = "" if r.ok else " " + ((r.stderr or r.stdout).strip()[-300:] or f"exit {r.code}")
             if r.ok and self.verify:
@@ -792,7 +827,16 @@ class Engine:
             log(f"{node}: rollback {'ok' if r is not None and r.ok else 'FAILED'}{detail}")
             if r is not None and r.ok:
                 rolled.append(node)
+                self._return_to_dns(node, log)
+            elif self.drain:
+                self.drain.lost(node, log)
         return rolled
+
+    def _return_to_dns(self, node: str, log: Callable[[str], None]) -> None:
+        """Put a host that an upgrade drained back into DNS once it serves again. One that could not be restored stays out of DNS."""
+        ok, detail = self.drain.back(node, log) if self.drain else (True, "")
+        if detail:
+            log(f"{node}: {detail}" if ok else f"{node}: NOT back in DNS: {detail}")
 
 
 def plan_bootstrap(name: str, release: str, *, enroll: bool = False, prepull: bool = False, provision: bool = False) -> Plan:

@@ -771,7 +771,7 @@ def main() -> None:
             assert '"host":"origin-one.example"' in inbound_tls.stdout, f"{inbound_tls.stderr}\n{inbound_tls.stdout}"
             unknown_sni = run(*tls_client, "--connect-timeout", "2", "https://unknown.example:8443/", check=False)
             assert unknown_sni.returncode != 0, unknown_sni.stdout
-            ipv6_client = run("docker", "run", "--rm", "--network", f"container:{NAME}", "alpine:3.22",
+            ipv6_client = run("docker", "run", "--rm", "--network", f"container:{NAME}", "alpine:3.24",
                 "wget", "-q", "-O-", "--header=Host: runtime.example", "http://[::1]:8080/")
             assert '"host":"origin-one.example"' in ipv6_client.stdout, ipv6_client.stderr
             quarantine = wait_for("quarantine.example", QUARANTINE_NAME)
@@ -780,10 +780,10 @@ def main() -> None:
             assert "421 Misdirected Request" in request("quarantine.example").stderr
             dedicated = wait_for("dedicated.example", DEDICATED_NAME)
             assert dedicated.returncode == 0 and '"host":"dedicated-origin.example"' in dedicated.stdout, dedicated.stderr
-            dedicated_ipv6 = run("docker", "run", "--rm", "--network", f"container:{DEDICATED_NAME}", "alpine:3.22",
+            dedicated_ipv6 = run("docker", "run", "--rm", "--network", f"container:{DEDICATED_NAME}", "alpine:3.24",
                 "wget", "-q", "-O-", "--header=Host: dedicated.example", "http://[::1]:8080/")
             assert '"host":"dedicated-origin.example"' in dedicated_ipv6.stdout, dedicated_ipv6.stderr
-            quarantine_ipv6 = run("docker", "run", "--rm", "--network", f"container:{QUARANTINE_NAME}", "alpine:3.22",
+            quarantine_ipv6 = run("docker", "run", "--rm", "--network", f"container:{QUARANTINE_NAME}", "alpine:3.24",
                 "wget", "-q", "-O-", "--header=Host: quarantine.example", "http://[::1]:8080/")
             assert '"host":"quarantine-origin.example"' in quarantine_ipv6.stdout, quarantine_ipv6.stderr
             secure = wait_for("tls.example")
@@ -872,7 +872,7 @@ def main() -> None:
                 run(
                     "docker", "run", "--rm",
                     "-v", f"{cache_directory}:/cache",
-                    "alpine:3.22", "chmod", "-R", "a+rwx", "/cache",
+                    "alpine:3.24", "chmod", "-R", "a+rwx", "/cache",
                     check=False,
                 )
     print("OpenResty runtime qualification passed.")

@@ -4,7 +4,7 @@
 # the operator turns database failover, connection pooling, or database recovery on.
 #
 # pgBackRest is built from its release source: the distribution package is older than the fixes this needs.
-FROM postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b AS pgbackrest
+FROM postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df AS pgbackrest
 ARG PGBACKREST_VERSION=2.60.2
 ADD --checksum=sha256:56b9fd9578654aea1b619c947ef6fce7914c258b61e6a06dca16de9e468251fd https://github.com/pgbackrest/pgbackrest/archive/refs/tags/release/${PGBACKREST_VERSION}.tar.gz /tmp/pgbackrest.tar.gz
 RUN apk add --no-cache meson ninja-build gcc musl-dev pkgconf openssl-dev libxml2-dev yaml-dev zstd-dev lz4-dev bzip2-dev zlib-dev curl-dev py3-yaml \
@@ -13,7 +13,7 @@ RUN apk add --no-cache meson ninja-build gcc musl-dev pkgconf openssl-dev libxml
     && ninja -C /tmp/build -j 4 \
     && strip /tmp/build/src/pgbackrest
 
-FROM postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+FROM postgres:18.7-alpine3.24@sha256:35e905948140421ac0f2eb620a4c387d3d9de12d20e6654f14917dbd2851e0df
 COPY requirements.txt /tmp/requirements.txt
 # Security updates the PostgreSQL image does not have yet. gosu only lets its entrypoint leave root; this image never runs as root.
 RUN apk add --no-cache --upgrade 'sqlite-libs>=3.54.1-r2' 'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \

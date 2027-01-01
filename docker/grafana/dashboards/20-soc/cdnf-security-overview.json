@@ -474,7 +474,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "clickhouse"
       },
-      "description": "Security events by class: waf, block, cache abuse, emergency mode, and WAF body limit. Looks back 48 hours, whatever the dashboard range. Follows the region, pop, edge, domain filters; does not follow pool, hostname.",
+      "description": "Security events by class: waf, block, domain request limit, cache abuse, emergency mode, and WAF body limit. Looks back 48 hours, whatever the dashboard range. Follows the region, pop, edge, domain filters; does not follow pool, hostname.",
       "fieldConfig": {
         "defaults": {
           "color": {

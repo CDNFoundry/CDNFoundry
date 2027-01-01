@@ -33,6 +33,8 @@ from cdnfoundry_fleet.certs import PKI  # noqa: E402
 
 IMAGE = os.environ.get("CDNF_PEER_RUNTIME_IMAGE", "cdnfoundry/edge-runtime:test")
 ORIGIN_IMAGE = os.environ.get("CDNF_PEER_ORIGIN_IMAGE", "python:3.13-alpine")
+# CDNF_PEER_CLASSIC=1 runs every cell with the classic key exchange only between hosts.
+CLASSIC = os.environ.get("CDNF_PEER_CLASSIC") == "1"
 RUN = f"cdnf-peer-{os.getpid()}"
 OCTET = 20 + os.getpid() % 200
 V4, V6 = f"10.231.{OCTET}", f"fd77:1:{OCTET:x}::"
@@ -144,6 +146,8 @@ class Cluster:
         options = []
         if peers:
             options += ["-e", "EDGE_PEER_CACHE=true", "-v", f"{directory / 'peer'}:/run/peer-cache:ro"]
+        if CLASSIC:
+            options += ["-e", "EDGE_TLS_INTERNAL=classic"]
         if size:
             options += ["-e", f"EDGE_CACHE_MAX_SIZE={size}"]
         ip4 = address or v4(name)
@@ -404,6 +408,35 @@ def behaviour(cluster: Cluster):
         refused.append((label, answer))
         assert not answer.startswith(b"HTTP/1.1 200") and not answer, (label, answer)
     assert not any(e["host"] == "unknown.example.test" for e in origin_log())
+
+    def handshake(protocol, certificate=True, ciphers=None):
+        """The version and the answer of the peer listener, or None when it refuses."""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = context.maximum_version = protocol
+        context.check_hostname = False
+        context.load_verify_locations(good / "ca.crt")
+        if ciphers:
+            context.set_ciphers(ciphers)
+        if certificate:
+            context.load_cert_chain(good / "node.crt", good / "node.key")
+        try:
+            with socket.create_connection((v4("edge-b"), 8445), timeout=5) as raw, context.wrap_socket(raw, server_hostname="peer.cdnfoundry.internal") as tls:
+                tls.sendall(b"GET /peer-health HTTP/1.1\r\nHost: peer\r\nConnection: close\r\n\r\n")
+                answer = tls.recv(200)
+                return (tls.version(), answer.split(b"\r\n")[0]) if answer else None
+        except (ssl.SSLError, ConnectionError, TimeoutError):
+            return None
+
+    for protocol, label in ((ssl.TLSVersion.TLSv1_3, "TLSv1.3"), (ssl.TLSVersion.TLSv1_2, "TLSv1.2")):
+        found = handshake(protocol)
+        assert found and found[0] == label and b" 20" in found[1], (label, found)
+        assert handshake(protocol, certificate=False) is None, label
+    for weak in ("AES128-GCM-SHA256", "ECDHE-ECDSA-AES128-SHA", "ECDHE-RSA-AES128-SHA"):
+        assert handshake(ssl.TLSVersion.TLSv1_2, ciphers=f"{weak}@SECLEVEL=0") is None, weak
+    for group, accepted in (("X25519MLKEM768", not CLASSIC), ("X25519", True)):
+        said = run("docker", "exec", f"{RUN}-edge-a", "sh", "-c", f"/usr/local/openresty/openssl3/bin/openssl s_client -connect {v4('edge-b')}:8445 -groups {group} </dev/null 2>&1", check=False).stdout
+        assert ("Cipher is TLS_" in said) == accepted, (group, accepted, said[-800:])
+    passed("the peer listener takes TLS 1.3 and 1.2 with this PoP's certificate, and no suite without forward secrecy or authenticated encryption")
     passed("a visitor's internal headers are ignored; the peer listener closes on no certificate, another PoP's, and an unknown domain")
 
     # Never a loop: the two hosts disagree about the owner.

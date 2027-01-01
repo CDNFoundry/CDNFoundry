@@ -30,7 +30,7 @@ Limits that the software enforces are listed in the [limits reference](limits.md
 | Variable | Required | Meaning and default |
 | --- | --- | --- |
 | `APP_KEY` | control | Laravel encryption key; required, retained with backups |
-| `EDGE_ARTIFACT_SIGNING_KEY` | control | Independent high-entropy Ed25519 signing seed |
+| `EDGE_ARTIFACT_SIGNING_KEY` | control | Independent high-entropy Ed25519 signing seed. Must differ from `APP_KEY`: a new production installation refuses to migrate otherwise. See [Leave a key shared with `APP_KEY`](../operations/signing-key-rotation.md#shared-key) |
 | `EDGE_ARTIFACT_SIGNING_NEXT_KEY` | control | Empty except during [signing-key rotation](../operations/signing-key-rotation.md): the next seed, advertised to agents before it is used |
 | `APP_URL` | control | Canonical public control-panel URL |
 | `ASSISTANT_DOCUMENTATION_PATH` | image-managed | Local assistant documentation corpus. The production image bundles the guides and reference pages. Development reads the checkout. |
@@ -141,7 +141,7 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `EDGE_STORE_SIZE` | edge host Compose | Size ceiling of the memory-backed store volume; default `2g`, rendered by Fleet and changed per node with `--extra-env`, not reserved up front |
 | `EDGE_STORE_ROOT` | cell | Directory where the cell finds the runtime store; default `/var/lib/cdnfoundry/store` |
 | `EDGE_STORE_CACHE_ENTRIES` | cell | Decoded host records one worker keeps in memory when the store is on; default 4096 |
-| `EDGE_IDENTITY_CA_CERTIFICATE` | edge, hub | Path of the public edge identity authority certificate the agent and hub verify peers with. Fleet copies the public certificate only |
+| `EDGE_IDENTITY_CA_CERTIFICATE` | edge, hub | Path of the public edge identity authority certificate the agent and hub verify peers with, until the control plane has sent its [signed list](../operations/identity-authority.md#what-agents-accept). Fleet copies the public certificate only |
 | `EDGE_HUB_PORT` | hub | Published TCP port of the hub; default 8443 |
 | `EDGE_HUB_CACHE_MAX_BYTES` | hub | Upper bound of the hub cache on disk; default 8589934592 (8 GiB), minimum 1048576 |
 | `EDGE_HUB_CACHE_DIR` | hub | Directory of the hub cache and index; Compose sets `/var/lib/cdnfoundry/hub` |
@@ -356,9 +356,12 @@ the supported host collector.
 | `EDGE_CONTROL_SERVER_CERTIFICATE` | control | Edge-control server certificate path |
 | `EDGE_CONTROL_SERVER_PRIVATE_KEY` | control | Edge-control private key path |
 | `EDGE_CONTROL_CA_CERTIFICATE` | edge agent | Server trust anchor |
-| `EDGE_IDENTITY_CA_CERTIFICATE` | control/edge-control | Client identity CA certificate |
+| `EDGE_IDENTITY_CA_CERTIFICATE` | control/edge-control | Client identity CA certificate. Holds two certificates while the authority is being replaced |
 | `EDGE_IDENTITY_CA_PRIVATE_KEY` | core | Restricted worker-readable CA key |
 | `EDGE_IDENTITY_CA_PRIVATE_KEY_PASSPHRASE` | optional core | CA-key passphrase |
+| `EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY` | optional core | Key of the next identity authority, only while [it is being replaced](../operations/identity-authority.md). Fleet sets it |
+| `EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE` | optional core | Passphrase of that key |
+| `EDGE_IDENTITY_ISSUER` | optional core | `current` (default) or `next`: the authority that signs new identities during a replacement. Ignored at any other time |
 | `EDGE_STATUS_TOKEN` | edge host | Separate agent-to-cell control token |
 | `EDGE_ID` | first enrollment | Administrator-created edge UUID |
 | `EDGE_BOOTSTRAP_TOKEN` | first enrollment | One-time secret; spent after successful identity issuance |
@@ -522,6 +525,8 @@ The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-passwo
 | `EDGE_PROXY_PROTOCOL_TRUSTED_CIDRS` | cells | Networks whose PROXY protocol headers a cell honors. Production Compose sets it from `EDGE_NETWORK_SUBNET` |
 | `EDGE_USAGE_COUNTERS_DISABLED` | cells | `true` stops a cell counting usage. The cell keeps serving and reports no generation. Production Compose passes it to every cell and defaults it to `false` |
 | `EDGE_CELL_CPUS` | cells | CPU limit of each cell in production Compose. Default `1`. Use whole numbers: each CPU adds one nginx worker, up to eight, and a fraction only adds pauses. See [Hardware requirements](../operations/hardware-requirements.md) |
+| `EDGE_WAF_SCORE_TIMEOUT_MS` | cells | How long a request waits for its WAF score, in milliseconds, from `500` to `20000`. Default `5000`. When it runs out the cell inspects the request a second time itself, so a low value makes a busy cell busier. See [WAF scoring failing](../operations/runbooks.md#waf-scoring-failing) |
+| `VECTOR_CPUS` | hosts that run the log pipeline (`vector`) | CPU limit of the log pipeline in production Compose. Default `1.5`. It also has half the CPU priority of the other services, so a flood cannot take the CPU that serves visitors. At the limit log lines are lost, and request totals stay exact |
 | `EDGE_CELL_MEMORY` | cells | Memory limit of each cell in production Compose. Default `512m` |
 | `EDGE_CACHE_MAX_SIZE` | cells | Disk that the four cache areas of each cell share, for example `200g`, from `1g` to `64t`. Unset keeps the default sizes (13.25 GiB in all). A cell with an invalid value does not start. See [Limits](limits.md#standard-cell-resources) |
 | `EDGE_PEER_CACHE` | cells | `true` shares one cache among the edge hosts of a PoP. Default off. Fleet sets it for the PoPs named with `peer-cache enable`. See [One cache per PoP](../operations/peer-cache.md) |
@@ -531,6 +536,9 @@ The vault secrets `clickhouse-cluster-secret` and `clickhouse-interserver-passwo
 | `EDGE_TIER_LISTEN` | cells | Addresses and ports of the tier listener inside the cell, comma separated. Set only on a tier host; without it a cell only asks. Fleet sets `8446,[::]:8446`, or the host's own addresses in host network mode |
 | `EDGE_TIER_LIST_DIR` | cells | Directory of `tier.json`, the list of tier hosts. Default `/run/cache-tier-list`. Read again every five seconds |
 | `EDGE_CACHE_TIER_REGIONS` | control | Regions with a cache tier, comma separated. A domain can choose one of them as its origin shield. Default empty, which hides the choice. Fleet sets it |
+| `EDGE_TLS_VISITORS` | cells | `classic` stops offering the post-quantum key exchange to visitors. Default `auto`, which offers both. Another value stops the cell at its start. Fleet sets it with `key-exchange set`. See [Post-quantum key exchange](../operations/key-exchange.md) |
+| `EDGE_TLS_ORIGINS` | cells, edge agent, origin probe | The same for connections to origins |
+| `EDGE_TLS_INTERNAL` | cells, edge agent, DNS agent, hub | The same for connections between edges, hubs, and the control plane |
 | `EDGE_AGENT_CPUS` | edge agent | CPU limit of the edge agent in production Compose. Default `1` |
 | `EDGE_AGENT_MEMORY` | edge agent | Memory limit of the edge agent in production Compose. Default `1g` |
 | `EDGE_GATEWAY_CPUS` | edge gateway | CPU limit of the edge gateway in production Compose. Default `2` |

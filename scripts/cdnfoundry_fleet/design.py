@@ -434,7 +434,9 @@ def simulate(places: list[dict[str, Any]], state: dict[str, Any]) -> tuple[dict[
 def review_design(design: dict[str, Any], places: list[dict[str, Any]], state: dict[str, Any], hardware: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The topology review of the finished design."""
     simulated, assumed = simulate(places, state)
-    return topology.review(simulated, {**assumed, **(hardware or {})}, None, not_wanted=not_wanted(design, simulated))
+    # Which path two hosts get is known once they exist, so a design on paper says nothing about encryption between them.
+    later = {"unencrypted-data-path": "Hosts that do not exist yet have no path. `network plan` shows the path of every pair."}
+    return topology.review(simulated, {**assumed, **(hardware or {})}, None, not_wanted={**not_wanted(design, simulated), **later})
 
 
 def not_wanted(design: dict[str, Any], state: dict[str, Any]) -> dict[str, str]:

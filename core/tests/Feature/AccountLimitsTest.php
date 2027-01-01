@@ -132,7 +132,7 @@ class AccountLimitsTest extends TestCase
         $group = collect($this->actingAs($admin)->getJson('/api/admin/system/settings')->assertOk()->json('data'))->firstWhere('group', 'account_limits');
 
         $this->assertSame(['domains_per_user', 'pending_domains_per_user', 'dns_records_per_domain', 'proxied_records_per_domain',
-            'security_rules_per_domain', 'request_rules_per_type', 'domain_changes_per_minute'], array_column($group['fields'], 'key'));
+            'security_rules_per_domain', 'domain_requests_per_second', 'request_rules_per_type', 'domain_changes_per_minute'], array_column($group['fields'], 'key'));
         $this->actingAs($admin)->patchJson('/api/admin/system/settings/account_limits', ['values' => ['request_rules_per_type' => 51]])
             ->assertUnprocessable();
     }

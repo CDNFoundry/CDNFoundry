@@ -124,7 +124,7 @@ Without a fallback address, a lost control region means no notification.
 
 A failed step restores the previous inventory on its own. Named volumes stay on a host that stops a member. `node remove` refuses a node that is still a member.
 
-After a region moves between a pair and the central Prometheus, its earlier history stays where it was recorded. Alerts that compare with a day or a week ago (`EdgeCacheHitCollapse`, `EdgeEgressAnomaly`) need that long to compare again.
+After a region moves between a pair and the central Prometheus, its earlier history stays where it was recorded. Alerts that compare with a day or a week ago (`EdgeCacheHitCollapse`, `EdgeEgressAnomaly`, `TlsVersionShareChanged`) need that long to compare again.
 
 ## Settings
 

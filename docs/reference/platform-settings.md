@@ -240,8 +240,10 @@ month.
 - `acme_challenge_lifetime_minutes` and `acme_dns_ttl`: how long a published DNS
   challenge record stays, and the TTL of its TXT record. An order that outlives
   the challenge lifetime by 30 minutes, or 60 minutes at the least, fails.
-- `acme_initial_jitter_seconds`: a first order starts after a random delay up to
-  this long.
+- `acme_initial_jitter_seconds`: an order starts at once while fewer than 5
+  orders wait to start. With more, each new one starts after a random delay up to
+  this long. For example, one new hostname orders immediately, and 200 hostnames
+  added together are spread over 5 minutes.
 - `acme_authorities`: the authorities that may issue managed certificates, tried
   in the order `primary`, `zerossl`, `google`. `primary` is the directory in
   `ACME_DIRECTORY_URL` (Let's Encrypt by default). `zerossl` and `google` (Google
@@ -465,6 +467,7 @@ or delete them, but cannot add more.
 | `dns_records_per_domain` | 10,000 | 1–10,000 | DNS records in one domain |
 | `proxied_records_per_domain` | 1,000 | 1–10,000 | Proxied DNS records in one domain |
 | `security_rules_per_domain` | 1,000 | 1–1,000 | Firewall rules in one domain |
+| `domain_requests_per_second` | 1,000 | 1,000–100,000 | The highest value a domain with the **Advanced** security profile may set for **Requests per second for the domain**: the requests one cell serves for it each second. Raising it changes no domain by itself. See [Security profiles](limits.md#security-profiles) |
 | `request_rules_per_type` | 50 | 1–50 | Redirects, URL rewrites, header rules, or cache rules in one domain, per type |
 | `domain_changes_per_minute` | 120 | 1–5,000 | API write requests to one domain each minute, across every user and token. Over the limit the API answers `429` with `Retry-After`. Reads and administrators are not counted |
 
@@ -693,9 +696,10 @@ With the default prefix a proxied response carries up to four short headers:
 | `cdnf-mitigated` | `1`, only on a response the edge itself refused. It names no rule and no reason. |
 
 No address, host name, cell, version, revision, rule detail or credential appears
-in any of them. The edge removes every header under the prefix that a client, an
+in any of them. The edge removes every header under the prefix that an
 origin or a response rule supplies, so a visitor cannot be shown a forged value,
-and a response rule cannot name a header under the prefix. This holds while the
+and a response rule cannot name a header under the prefix. From a request it removes the
+headers of the table and `cdnf-diag-origin-status`, so an origin never receives a value that a client invented. This holds while the
 headers are switched off as well. The prefix must not start a name that HTTP, a
 cache, a browser policy, authentication, cookies or the platform own (`x-`,
 `content-`, `cache-`, `set-`, `sec-` and similar), and the internal control

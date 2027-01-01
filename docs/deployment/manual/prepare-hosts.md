@@ -122,7 +122,7 @@ Create these on a protected administration machine, not on the hosts that serve 
 | Secret | How to make it | Who holds it |
 | --- | --- | --- |
 | `APP_KEY` | `echo base64:$(openssl rand -base64 32)` | Control, application, and standby nodes |
-| `EDGE_ARTIFACT_SIGNING_KEY` | `openssl rand -hex 32` | Control, application, standby |
+| `EDGE_ARTIFACT_SIGNING_KEY` | `openssl rand -hex 32`. Never the value of `APP_KEY`: the first migration refuses that | Control, application, standby |
 | Database, Valkey, PowerDNS, ClickHouse, Grafana passwords and `LOG_AUTH_TOKEN` | `openssl rand -hex 32` for each, all different | The hosts that run or use that service |
 | `PDNS_API_KEY` of each DNS host, `EDGE_STATUS_TOKEN` of each edge host | `openssl rand -hex 32` on the host | That host |
 | Metrics token file | `openssl rand -hex 32` | Control and monitoring hosts. Owner `root:82`, mode `0640` |

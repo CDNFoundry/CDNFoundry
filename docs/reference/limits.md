@@ -196,6 +196,7 @@ See [Regional hubs](../architecture/regional-hubs.md).
 | --- | ---: | ---: | ---: |
 | Requests/second | 100 | 50 | 10 |
 | Request burst | 200 | 75 | 10 |
+| Requests/second for the domain, all clients together, on one cell | 1,000 | 475 | 90 |
 | Connections/client | 64 | 24 | 4 |
 | Connections/domain | 512 | 256 | 48 |
 | TLS handshakes/second per client | 50 | 20 | 5 |
@@ -216,7 +217,15 @@ See [Regional hubs](../architecture/regional-hubs.md).
 | Maximum cache-key bytes | 4,096 | 2,048 | 1,024 |
 | Cache admissions/second | 50 | 20 | 5 |
 
-Manual profile values cannot exceed the standard ceiling.
+Manual profile values (the **Advanced** profile in the panel) cannot exceed the standard ceiling. The one exception is
+the domain's own request limit: an administrator can raise its ceiling up to 100,000 with
+[`domain_requests_per_second`](platform-settings.md#account-limits).
+
+**The domain's own request limit** counts every visitor of the domain together, on each cell. For example, a shop on the
+Standard profile gets 1,400 requests in one second on one cell. The first 1,000 are answered and the other 400 get `429`,
+even when each visitor sent only one. An edge has several cells and a domain can be served by more than one edge, so the
+domain as a whole can get more than this number. Settings saved before this limit could be set keep the value they had:
+8 times the requests per second plus the burst.
 
 ### What a client sees at a limit
 
@@ -225,6 +234,7 @@ Measured on a staging fleet from one client address:
 | Condition | Result |
 | --- | --- |
 | Above 100 requests/second plus the 200-request burst from one address | `503` from the cell's request limiter, bounded to that address. Other clients are not affected. Recorded as blocked requests with the reason `client_rate_exceeded`. |
+| Above 1,000 requests/second for the domain on one cell, from all visitors together | `429` with the reason `domain_rate_exceeded` for the requests above the limit. The alert `DomainRequestLimitReached` fires when a PoP refuses more than one such request a second for five minutes. |
 | More than 64 concurrent connections from one address to one cell | `503` for the extra connections, recorded with the reason `client_connections_exceeded`. |
 | More than 256 TLS connections from one address to the gateway | The connection is refused. Idle connections that send no request are closed after the header timeout (10 seconds in the standard profile). |
 | 20 escalating events (for example blocked attack requests) in a minute | `429` with `client_temporarily_blocked` for five minutes on that cell and domain, then it clears by itself. |
@@ -260,6 +270,13 @@ same limits.
 | OpenResty cell (each of the eight slots) | 512 MiB (`EDGE_CELL_MEMORY`) | 1 (`EDGE_CELL_CPUS`) | 128 |
 | Edge agent | 1 GiB (`EDGE_AGENT_MEMORY`) | 1 (`EDGE_AGENT_CPUS`) | 64 |
 | Edge gateway | 1 GiB (`EDGE_GATEWAY_MEMORY`) | 2 (`EDGE_GATEWAY_CPUS`) | 128 |
+| Log pipeline (`vector`) | 512 MiB | 1.5 (`VECTOR_CPUS`), with half the normal CPU priority | 128 |
+
+Each cell worker writes at most 50 request rows a second for requests refused over a request or connection limit, or
+because the client is blocked for a while. The others are counted and have no row of their own. See
+[Which requests are kept](../guides/logs.md#which-requests-are-kept).
+
+A request line the cell cannot read, such as `CONNECT` or a broken address, answers 400 or 405 and never reaches an origin.
 
 A cell gets whole CPUs because a fractional limit pauses its single worker for the
 rest of each 100 ms scheduling period once it has used its share, which shows up as

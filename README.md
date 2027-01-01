@@ -37,9 +37,10 @@ lists every default and the reason for it.
 | Feature | What it does |
 | --- | --- |
 | [DNS](docs/guides/dns.md) | Hosts the zone, with import, export, wildcard records, and [answers by country](docs/guides/geo-dns.md) |
-| [HTTPS](docs/guides/tls.md) | Issues and renews certificates by itself, or serves the one you upload |
+| [HTTPS](docs/guides/tls.md) | Issues and renews certificates by itself, or serves the one you upload. Can [tell browsers to use only HTTPS](docs/guides/tls.md#hsts), and offers a [post-quantum key exchange](docs/operations/key-exchange.md) that falls back by itself |
 | [Cache](docs/guides/cache.md) | Keeps files close to visitors, purges one URL or everything, and compresses with gzip and Brotli |
 | [Origin pools](docs/guides/proxy-and-origins.md) (*optional*) | Balances load over several origins by weight or country, with health checks |
+| [Verified origins](docs/guides/proxy-and-origins.md#verify-the-origin-certificate) | Tests the certificate of your server before you save it, and says what is wrong in plain words |
 | [Request rules](docs/guides/request-rules.md) | Redirects, URL rewrites, header changes, and cache rules, with ready presets |
 | [Error pages](docs/guides/proxy-and-origins.md#pages-the-edge-writes-itself) | Clear pages with the visitor's address and a reference, in English or the language of the visitor's country |
 
@@ -70,6 +71,7 @@ lists every default and the reason for it.
 | Feature | What it does |
 | --- | --- |
 | [Safe changes](docs/concepts/revisions-and-operations.md) | Every change is checked first; a bad one never replaces the working one, and you can roll back |
+| [Quiet upgrades](docs/operations/fleet-engine.md#pops-leave-dns) | Takes each location out of DNS before it restarts, so visitors do not meet a closed door |
 | [Safeguards](docs/operations/safeguards.md) | Refuses a change that would leave a domain without a server, until you confirm it by name |
 | [Security patches](docs/operations/security-patches.md) | Builds signed patch releases when a dependency gets a fix; you choose when to install |
 | [Backup and recovery](docs/operations/backup-and-recovery.md) | Backs up the platform; *optional*: [return to a chosen minute](docs/operations/database-recovery.md) |

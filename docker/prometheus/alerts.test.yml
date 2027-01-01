@@ -314,6 +314,30 @@ tests:
         dashboard_url: /d/cdnf-propagation
 - interval: 1m
   input_series:
+  - series: cdnf_edge_security_events_total{pop="pop-a",edge="e1",class="domain_rate_exceeded"}
+    values: 0+120x20
+  - series: cdnf_edge_security_events_total{pop="pop-b",edge="e2",class="domain_rate_exceeded"}
+    values: 0+30x20
+  - series: cdnf_edge_security_events_total{pop="pop-b",edge="e2",class="block"}
+    values: 0+600x20
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: DomainRequestLimitReached
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: DomainRequestLimitReached
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        team: noc
+        dashboard: cdnf-l7-flood
+        pop: pop-a
+      exp_annotations:
+        summary: A PoP refuses visitors with 429 because a domain reached its own request limit
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#domain-request-limit
+        dashboard_url: /d/cdnf-l7-flood
+- interval: 1m
+  input_series:
   - series: cdnfoundry_waf_scoring_failures_recent
     values: 0 3 3 3 3 3 3 3
   alert_rule_test:
@@ -865,3 +889,73 @@ tests:
         summary: A cell refused records of its runtime store, or could not read it
         runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#runtime-store-records-refused
         dashboard_url: /d/cdnf-pop-fleet
+# Certificates and identities.
+- interval: 1m
+  input_series:
+  - series: cdnfoundry_edge_identity_new_address_recent{edge="a",pop="singapore"}
+    values: 1x40
+  - series: cdnfoundry_edge_identity_refusals_total{reason="unknown"}
+    values: 0+2x40
+  - series: cdnfoundry_internal_certificate_expires_seconds{certificate="edge-control"}
+    values: 2000000-60x40
+  - series: cdnfoundry_internal_certificate_expires_seconds{certificate="identity-authority"}
+    values: 200000000-60x40
+  - series: cdnfoundry_admin_logins_without_second_step_recent
+    values: 1x40
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: EdgeIdentityNewAddress
+    exp_alerts:
+    - exp_labels: {team: soc, severity: warning, dashboard: cdnf-access-audit, stage: trial, edge: a, pop: singapore}
+      exp_annotations:
+        summary: The identity of singapore was used from an address this host never had
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#edge-identity-new-address
+        dashboard_url: /d/cdnf-access-audit
+  - eval_time: 20m
+    alertname: EdgeIdentityRefused
+    exp_alerts:
+    - exp_labels: {team: soc, severity: warning, dashboard: cdnf-access-audit, stage: trial}
+      exp_annotations:
+        summary: Requests keep arriving with an edge identity that is revoked, replaced, or expired
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#edge-identity-refused
+        dashboard_url: /d/cdnf-access-audit
+  - eval_time: 20m
+    alertname: InternalCertificateExpiring
+    exp_alerts:
+    - exp_labels: {team: platform, severity: warning, dashboard: cdnf-tls-posture, stage: trial, certificate: edge-control}
+      exp_annotations:
+        summary: The edge-control certificate of the control plane ends within 30 days
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#internal-certificate-expiring
+        dashboard_url: /d/cdnf-tls-posture
+  - eval_time: 20m
+    alertname: AdminSignInWithoutSecondStep
+    exp_alerts:
+    - exp_labels: {team: soc, severity: warning, dashboard: cdnf-access-audit, stage: trial}
+      exp_annotations:
+        summary: An administrator signed in with only a password
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#admin-sign-in-without-second-step
+        dashboard_url: /d/cdnf-access-audit
+# The share of TLS 1.3 falls from 90 to 50 percent at one PoP and stays at the other. Plain HTTP is not part of it.
+- interval: 5m
+  input_series:
+  - series: cdnf_edge_tls_requests_total{pop="singapore",version="TLSv1.3"}
+    values: 0+9000x288 2596500+5000x24
+  - series: cdnf_edge_tls_requests_total{pop="singapore",version="TLSv1.2"}
+    values: 0+1000x288 293000+5000x24
+  - series: cdnf_edge_tls_requests_total{pop="singapore",version="none"}
+    values: 0+90000x313
+  - series: cdnf_edge_tls_requests_total{pop="frankfurt",version="TLSv1.3"}
+    values: 0+9000x313
+  - series: cdnf_edge_tls_requests_total{pop="frankfurt",version="TLSv1.2"}
+    values: 0+1000x313
+  alert_rule_test:
+  - eval_time: 24h
+    alertname: TlsVersionShareChanged
+  - eval_time: 26h
+    alertname: TlsVersionShareChanged
+    exp_alerts:
+    - exp_labels: {team: noc, severity: warning, dashboard: cdnf-tls-posture, stage: trial, pop: singapore}
+      exp_annotations:
+        summary: The share of TLS 1.3 at singapore moved by over 20 points since yesterday
+        runbook_url: https://cdnfoundry.github.io/CDNFoundry/operations/runbooks#tls-version-share
+        dashboard_url: /d/cdnf-tls-posture

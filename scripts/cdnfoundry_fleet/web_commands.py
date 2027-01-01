@@ -123,6 +123,8 @@ EXISTING: dict[tuple[str, str], tuple[str, str | None]] = {
     ("rollout", "rollback"): ("/rollout/rollback", None),
     **{("configure-rollout", option): ("/rollout/settings", option[2:].replace("-", "_")) for option in (
         "--mode", "--parallel-total", "--pop-share-percent", "--soak-seconds", "--error-rate-percent", "--p95-latency-ms", "--store-lag-seconds")},
+    ("configure-rollout", "--drain"): ("/rollout/settings", "drain"),
+    ("configure-rollout", "--no-drain"): ("/rollout/settings", "drain"),
     ("configure-monitoring", "--mode"): (_FEATURE, "mode"),
     ("configure-monitoring", "--host"): (_FEATURE, "host"),
     ("configure-logs", "--mode"): (_FEATURE, "mode"),
@@ -255,7 +257,8 @@ CHOICE_WORDS = {
     "fpm": "PHP-FPM", "octane": "Octane", "4": "IPv4", "6": "IPv6", "prometheus": "Regional Prometheus pair", "central": "Second central Prometheus",
     "alertmanager": "Alertmanager", "loki": "Loki", "grafana": "Grafana", "verify-full": "Certificate and host name", "verify-ca": "Certificate only",
     "enabled": "Enabled", "disabled": "Disabled", "draining": "Draining", "distributed": "Distributed", "external": "External S3 service", "auto": "Automatic",
-    "full": "Full backup", "incr": "Only what changed", "host": "Bucket in the host name", "path": "Bucket in the path",
+    "full": "Full backup", "incr": "Only what changed", "classic": "Classic only", "inherit": "Same as the fleet", "visitors": "Visitors to the edges", "origins": "Edges to the origins",
+    "internal": "Between edges, hubs and the control plane", "panels": "Panels, API, Grafana and log delivery", "host": "Bucket in the host name", "path": "Bucket in the path",
 }
 
 
@@ -544,6 +547,7 @@ NETWORK_GROUPS: dict[str, tuple[str, ...]] = {
     "Packet filter": ("packet-filter-status", "packet-filter-enable", "packet-filter-disable"),
     "One cache per PoP": ("peer-cache-status", "peer-cache-address", "peer-cache-enable", "peer-cache-disable"),
     "Regional cache tier": ("cache-tier-status", "cache-tier-add", "cache-tier-remove"),
+    "Post-quantum key exchange": ("key-exchange-status", "key-exchange-set"),
 }
 
 
@@ -739,12 +743,17 @@ def _pop() -> Field:
     return Field("target", "PoP", "select", "pops", True)
 
 
+_ENCRYPT = Field("--encrypt", "Encrypt data between hosts", "select", ("on", "off"),
+                 hint="Databases, caches, queues and application servers use the tunnel even where a private path exists. Empty keeps the current choice.")
+
 NETWORKS = (
     command("network-status", "/network", "Check every link", "Reads each private link and says which have a problem.", "network status", button="Check"),
     command("network-plan", "/network", "Show the private network plan", "Shows the path of every pair of nodes. Nothing changes.", "network plan",
-            Field("--range4", "IPv4 tunnel range", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"), button="Show plan"),
+            Field("--range4", "IPv4 tunnel range", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"),
+            _ENCRYPT, button="Show plan"),
     command("network-apply", "/network", "Set up the private network", "Accepts the plan and moves the services onto the private paths. Connections between hosts restart.", "network apply",
-            Field("--range4", "IPv4 tunnel range", hint="Fixed once nodes have addresses.", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"), confirm="APPLY", button="Apply"),
+            Field("--range4", "IPv4 tunnel range", hint="Fixed once nodes have addresses.", placeholder="10.213.0.0/16"), Field("--range6", "IPv6 tunnel range", placeholder="fd4e:c3f1:9a20::/64"), Field("--port", "First UDP port", "number", placeholder="51830"),
+            _ENCRYPT, confirm="APPLY", button="Apply"),
     command("network-rotate", "/network", "Renew the keys", "Makes new tunnel keys. Links reconnect.", "network rotate", Field("--node", "Only these nodes (space separated)", "lines", placeholder="edge-1 edge-2"), confirm="ROTATE", button="Renew keys"),
     command("network-rollback", "/network", "Undo the last network change", "Restores the previous paths.", "network rollback", confirm="ROLLBACK", button="Undo"),
     command("network-disable", "/network", "Turn the private network off", "Services return to the public addresses. Connections between hosts restart.", "network disable", confirm="DISABLE", button="Turn off"),
@@ -764,6 +773,10 @@ NETWORKS = (
     command("cache-tier-status", "/network", "Show the regional cache tier", "Which hosts fetch from the origin for the PoPs of each region.", "cache-tier status", button="Show"),
     command("cache-tier-add", "/network", "Add a host to the regional cache tier", "PoPs of its region ask this host before the origin. Deploy the changes afterwards.", "cache-tier add", node_field("Edge host", "edge,dns-edge", "node"), button="Add"),
     command("cache-tier-remove", "/network", "Remove a host from the regional cache tier", "PoPs ask the other tier hosts of the region, or the origin. Deploy the changes afterwards.", "cache-tier remove", node_field("Edge host", "edge,dns-edge", "node"), button="Remove"),
+    command("key-exchange-status", "/network", "Show the key exchange choices", "Which connections offer the post-quantum key exchange beside the classic ones.", "key-exchange status", button="Show"),
+    command("key-exchange-set", "/network", "Change the key exchange of a direction", "Automatic offers both, and a peer that only knows the classic one still connects. Deploy the changes afterwards.", "key-exchange set",
+            Field("direction", "Connections", "select", ("visitors", "origins", "internal", "panels"), True, hint="One direction at a time."), Field("value", "Key exchange", "select", ("auto", "classic", "inherit"), True, hint="Automatic is the default and suits almost everybody."),
+            replace(node_field("Only this host", required=False), hint="Empty changes the whole fleet. “Same as the fleet” needs a host."), button="Change"),
     command("peer-cache-address", "/network", "Enter a host's private address for PoP caches", "Only when the private network does not choose it. Empty fields remove both.", "peer-cache address",
             node_field("Edge host", "edge,dns-edge", "target"), Field("--ipv4", "Private IPv4", placeholder="10.20.0.21"), Field("--ipv6", "Private IPv6", placeholder="2001:db8:20::21"), button="Save"),
 )
@@ -841,11 +854,14 @@ def _upgrade_fields() -> tuple[Field, ...]:
         Field("--image", "Component image with digest", placeholder="registry.example.com/waf@sha256:..."),
         Field("--canary", "Only this edge host first", "select", "nodes:edge,dns-edge"),
         Field("--waves", "Roll out in waves", "check"), Field("--no-waves", "Update one host at a time", "check"),
+        Field("--drain", "Take each PoP out of DNS before its restart", "check"), Field("--no-drain", "Restart PoPs while DNS still publishes them", "check"),
         Field("--image-archive", "Image archives on this computer", "lines", hint="Paths of docker save archives, for hosts without a registry.", placeholder="/srv/images/release.tar"),
     )
 
 
 _SECRETS = tuple(sorted(GLOBAL_SECRET_NAMES | OPTIONAL_GLOBAL_SECRET_NAMES | NODE_SECRET_NAMES))
+
+_LEFT_BEHIND = Field("--leave-behind", "Leave hosts behind that have not followed", "check", hint="They have to be enrolled again.")
 
 RELEASES = (
     command("set-release", "/upgrade", "Set the first release with options", "Adopts a signed manifest for the first install. Deploys nothing.", "set-release",
@@ -871,6 +887,13 @@ RELEASES = (
     command("rotate-secret", "/secrets", "Rotate any supported secret", "Makes a new value in the vault. It does not deploy. The PowerDNS database password on the control node has three phases.", "rotate-secret",
             Field("--secret", "Secret", "select", _SECRETS, True), node_field("Only for this node", required=False),
             Field("--phase", "Phase", "select", ("prepare", "commit", "abort"), hint="Only for pdns-db-password."), confirm="ROTATE", button="Rotate"),
+    command("identity-authority-status", "/secrets", "Show the edge identity authority", "Which hosts hold an identity from which authority, and the next step of a replacement.", "identity-authority status", button="Show"),
+    command("identity-authority-start", "/secrets", "Trust a next identity authority", "Step 1 of a replacement. Creates the authority; nothing is issued from it yet. Deploy the changes afterwards.", "identity-authority start", confirm="START", button="Start"),
+    command("identity-authority-issue", "/secrets", "Issue from the next identity authority", "Step 2. Refused until every host trusts both. Hosts renew by themselves after you deploy the changes.", "identity-authority issue",
+            _LEFT_BEHIND, confirm="ISSUE", button="Issue"),
+    command("identity-authority-finish", "/secrets", "Remove the old identity authority", "Step 3. Refused until every host has a new identity. It cannot be undone after you deploy the changes.", "identity-authority finish",
+            _LEFT_BEHIND, confirm="FINISH", button="Finish"),
+    command("identity-authority-back", "/secrets", "Undo the last identity authority step", "Returns to the step before. Deploy the changes afterwards.", "identity-authority back", confirm="BACK", button="Go back"),
     command("dns-names-standby", "/ha", "Records to set before adding a standby", "Lists the DNS names for a planned standby and checks them.", "dns-names",
             Field("--standby-address", "Standby public IPv4", required=True, placeholder="203.0.113.11"), Field("--standby-name", "Standby name", placeholder="control-2"),
             Field("--check", "Ask 1.1.1.1", "check"), button="List"),

@@ -36,6 +36,14 @@ export async function signIn(page: Page, panel: 'admin' | 'app', email: string, 
     sessions.set(panel, await page.context().cookies());
 }
 
+/** Opens a tab. One that does not fit the row is in the "More" menu, which opens when the tab is focused. */
+export async function openTab(tab: Locator, timeout?: number): Promise<void> {
+    if (await tab.evaluate((element) => element.classList.contains('cdn-tab-moved'), undefined, { timeout })) {
+        await tab.focus({ timeout });
+    }
+    await tab.click({ timeout });
+}
+
 /** Remembers the cookies the page holds now as the panel's session, for a test that ends with a new session id (acting as another user and back regenerates it). */
 export async function rememberSession(page: Page, panel: 'admin' | 'app'): Promise<void> {
     sessions.set(panel, await page.context().cookies());

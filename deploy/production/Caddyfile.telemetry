@@ -5,6 +5,7 @@
 
 https://{$TELEMETRY_HOSTNAME}:8444 {
 	import /etc/caddy/own-tls/telemetry-*.caddy
+	import /etc/caddy/allowlists/key-exchange*.caddy
 	@clickhouse_sources {
 		import /etc/caddy/allowlists/clickhouse-sources.caddy
 	}
@@ -42,6 +43,7 @@ https://{$TELEMETRY_HOSTNAME}:8444 {
 
 {$GRAFANA_HOSTNAME} {
 	import /etc/caddy/own-tls/grafana-*.caddy
+	import /etc/caddy/allowlists/key-exchange*.caddy
 	import management_only_strict
 	reverse_proxy grafana:3000
 	header {

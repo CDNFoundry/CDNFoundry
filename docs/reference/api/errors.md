@@ -36,7 +36,8 @@ These HTTP statuses map to codes:
 | 413 | `payload_too_large` |
 | 422 | `unprocessable` |
 | 429 | `too_many_requests`, with `Retry-After` |
-| 5xx | `server_error` |
+| 503 | `queue_unavailable`, with `Retry-After`, when the control plane cannot reach its queue |
+| other 5xx | `server_error`, or a more specific code below |
 
 A domain whose nameservers are not verified answers every route except its own record, status, verification,
 and DNS record routes with `409 domain_not_verified`.

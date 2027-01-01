@@ -93,6 +93,7 @@ should run. **Agent** and **Cells** are off until you turn them on with the colu
 | Column | Healthy looks like |
 | --- | --- |
 | **Kind** | *PoP* for a host that serves traffic, *Hub* for a regional hub, *DNS node* for a host that serves DNS only |
+| **Identity authority** | Shown only while the [identity authority is being replaced](../../operations/identity-authority.md). *New* when the host has an identity from the next authority, *Old* when it has not moved yet, *Not enrolled* when it has none |
 | **Reads from** | The hub's name when a hub answers, *Control* after a fallback to the control plane. *Not reported* until the agent sends its first source, and *Unknown* when it names a host that is not an enrolled hub. A hub or DNS node shows *Not applicable* here and under **Serving** |
 | **Status** | *Active* |
 | **Control last heard** | Seconds or a minute ago. An edge that stops sending heartbeats becomes stale and is taken out of new placements |

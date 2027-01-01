@@ -54,6 +54,8 @@ While it runs, the status is `pending` or `running`. In the admin panel, open
 
 - Administrators can list all operations, read failures, and retry supported types
   (`POST /api/admin/operations/{operation}/retry`).
+  `GET /api/admin/operations?status=failed` lists only the failed ones; `type`
+  filters the same way, and an unknown status answers 422.
 - Every request that changes state or queues work writes an audit entry with the
   actor and the operation ID.
 - A domain user can read an operation only through its domain. Every user assigned
@@ -84,6 +86,10 @@ those.
   deleted domain do not count, and their retry is refused with `409`.
 - A failed origin test (`edge.origin_test`) describes the customer's origin. It
   does not change platform health.
+- A failed nameserver check (`domain.nameservers_verify`) does not change platform health either. Example: a user adds
+  a domain they do not own, so its nameservers never point here. The domain page shows that the check failed, and nobody
+  is alerted. The same holds for a failed log export, Investigate lookup, or Internet Intelligence lookup or measurement:
+  the account that asked for it can try again.
 - The `CDNFoundryFailedOperations` alert counts unresolved failures from the last
   60 minutes by default (`failed_operations_window_minutes`). It can clear while
   the failure is still unresolved in the panel.

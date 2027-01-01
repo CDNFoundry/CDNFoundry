@@ -36,6 +36,7 @@ from telemetry_count_parity import CLICKHOUSE, COMPOSE, CURL, PASSWORDS, TOKEN, 
 
 EDGE, CELL = "e2e-sampled-edge", "cell-sampled"
 FULL, SAMPLED = 1, 2
+FLOOD, FLOOD_REQUESTS = 93, 4000
 PERCENT = 20
 # Requests per host and address family in one batch: cache hits, cacheable misses, 404, 502, blocked.
 HITS, MISSES, MISSING, BROKEN, BLOCKED = 40, 20, 4, 4, 4
@@ -120,7 +121,7 @@ def main() -> None:
             origin_ip = address(names["origin"], "IPAddress")
 
             hosts = {}
-            for name, domain_id in (("full", FULL), ("sampled", SAMPLED)):
+            for name, domain_id in (("full", FULL), ("sampled", SAMPLED), ("flood", FLOOD)):
                 record = managed_waf.host("off", False, 0, origin_ip)
                 record.update({"domain": f"{name}.test", "domain_id": domain_id})
                 record["origin"]["private_allowlist"] = ["10.231.0.0/16"]
@@ -140,7 +141,7 @@ def main() -> None:
             runtime.chmod(0o644)
             # The production configuration plus one access log that writes every request.
             config = (ROOT / "docker/nginx/openresty.conf").read_text()
-            marker = "edge_json if=$cdn_log_weight;\n"
+            marker = "edge_json if=$cdn_log_line;\n"
             assert config.count(marker) == 1
             config_file = tmp / "nginx.conf"
             config_file.write_text(config.replace(marker, marker + "    access_log /var/cache/nginx/full.log edge_json;\n"))
@@ -212,6 +213,17 @@ def main() -> None:
             traffic("c2")
             time.sleep(6)
             run("docker", "start", names["vector"])
+            for _ in range(60):
+                if run("docker", "exec", names["vector"], "sh", "-c", "grep -q ':2328 ' /proc/net/udp", check=False).returncode == 0:
+                    break
+                time.sleep(1)
+
+            # One client far over its limit: the cell writes a few lines a second for the refusals and counts the others.
+            out = run("docker", "run", "--rm", "--network", network, CURL, "-s", "-Z", "--parallel-max", "50", "-A", "phase-flood", "-H", "Host: flood.test",
+                      "-o", "/dev/null", "-w", "%{http_code}\\n", f"http://{targets[0]}:8080/?n=[1-{FLOOD_REQUESTS}]", timeout=300).stdout.split()
+            assert len(out) == FLOOD_REQUESTS and "000" not in out, collections.Counter(out)
+            sent += len(out)
+            time.sleep(3)
 
             log = [json.loads(line) for line in run("docker", "exec", names["cell"], "cat", "/var/cache/nginx/full.log").stdout.splitlines()]
             assert len(log) == sent, f"the full log holds {len(log)} requests, the client sent {sent}"
@@ -219,10 +231,14 @@ def main() -> None:
             def lost(line: dict) -> bool:
                 return line["user_agent"].startswith("phase-c")
 
+            def address_family(client: str) -> str:
+                """Empty for a request refused before the cell worked out the client address."""
+                return ("6" if ":" in client else "4") if client else ""
+
             def per_minute(lines: list[dict]) -> dict[tuple, list[int]]:
                 totals: dict[tuple, list[int]] = collections.defaultdict(lambda: [0, 0, 0])
                 for line in lines:
-                    key = (line["occurred_at"][:16].replace("T", " "), str(line["status"]), line["cache_status"], "6" if ":" in line["client_ip"] else "4")
+                    key = (line["occurred_at"][:16].replace("T", " "), str(line["status"]), line["cache_status"], address_family(line["client_ip"]))
                     totals[key][0] += 1
                     totals[key][1] += line["bytes_in"]
                     totals[key][2] += line["bytes_sent"]
@@ -241,7 +257,7 @@ def main() -> None:
                 return list(sent_lines.values()) + [sent_lines[key] for key, count in ids.items() if key in sent_lines for _ in range(count - 1)]
 
             for _ in range(240):
-                expected = {SAMPLED: per_minute([line for line in log if line["domain_id"] == SAMPLED]), FULL: per_minute(stored())}
+                expected = {domain: per_minute([line for line in log if line["domain_id"] == domain]) for domain in (SAMPLED, FLOOD)} | {FULL: per_minute(stored())}
                 actual = {domain: rollup(domain) for domain in expected}
                 if actual == expected:
                     break
@@ -275,6 +291,13 @@ def main() -> None:
                 expected = blocked - sum(lost(x) for x in lines if x["security_action"] == "block")
                 assert value == expected > 0, f"refused_hourly of domain {domain}: {value}, refused raw rows {expected}"
                 print(f"domain {domain}: rollups {totals[0]} requests, {totals[2]} bytes; usage {usage[0]} allowed; {blocked} blocked")
+
+            refused = sum(x["security_action"] == "block" or x["status"] in (429, 503) for x in log if x["domain_id"] == FLOOD)
+            lines = int(clickhouse(f"SELECT count() FROM cdnf.edge_events WHERE domain_id = {FLOOD} AND event_type = 'request' AND security_action = 'block'")[0][0])
+            blocks = int(clickhouse(f"SELECT sum(security_blocks) FROM cdnf.edge_traffic_1m WHERE domain_id = {FLOOD}")[0][0])
+            assert blocks == refused > FLOOD_REQUESTS / 2, f"blocks {blocks}, refused in the full log {refused}"
+            assert 0 < lines < refused / 2, f"{lines} raw rows for {refused} refused requests"
+            print(f"flood: {refused} of {FLOOD_REQUESTS} requests refused and counted, {lines} raw rows")
 
             # Raw rows, of what was sent while Vector ran.
             up = {domain: [x for x in log if x["domain_id"] == domain and not lost(x)] for domain in (FULL, SAMPLED)}

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { adminPassword, column, expectAccessible, settle, signIn } from './helpers';
+import { adminPassword, column, expectAccessible, openTab, settle, signIn } from './helpers';
 
 // A row starts with the edge's own name, so a row that only mentions another host in its Reads from cell does not match.
 // Where the list shows one card per row, the name of the column comes before the name of the edge.
@@ -56,7 +56,7 @@ test('a hub page shows its report and the edges that read from it', async ({ pag
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('hub-page.png', { fullPage: true, mask: volatile(page) });
 
-    await page.getByRole('tab', { name: /Edges reading from this hub/ }).click();
+    await openTab(page.getByRole('tab', { name: /Edges reading from this hub/ }));
     await settle(page);
     await expect(rowOf(page, 'edge-singapore-a')).toBeVisible();
     await expect(rowOf(page, 'edge-singapore-b')).toHaveCount(0);
@@ -79,7 +79,7 @@ test('a hub that is behind and has no reader says so under Needs attention', asy
     await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('hub-page-needs-attention.png', { fullPage: true, mask: volatile(page) });
 
-    await page.getByRole('tab', { name: /Edges reading from this hub/ }).click();
+    await openTab(page.getByRole('tab', { name: /Edges reading from this hub/ }));
     await settle(page);
     await expect(page.getByText('No edge reads from this hub').nth(1)).toBeVisible();
 });

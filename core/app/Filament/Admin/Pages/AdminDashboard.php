@@ -236,6 +236,7 @@ class AdminDashboard extends Dashboard
             'loki' => 'Start the Loki container and check its disk. Operational logs are not stored while it is down.',
             'host_clock' => 'Check Prometheus node time metrics and synchronize hosts with NTP.',
             'alert_receiver' => 'Alertmanager is down or has no receiver, so alerts reach nobody. Start Alertmanager, re-apply the telemetry configuration with Fleet, and add a channel under Notifications.',
+            'artifact_signing_key' => 'Edges accept what this key signs. Give it a value of its own with the signing-key rotation in the operations documentation; do not just replace it.',
             'mmdb' => 'Run the MMDB updater and verify the database file is readable and current.',
             'edges', 'edge_control', 'edge_listeners', 'edge_cells', 'service_pools' => 'Open Edge network, inspect the named edge/pool, then verify heartbeat, gateway, and assigned cell readiness.',
             'edge_configuration', 'edge_placements' => 'Inspect failed operations and deployment rejections, then reconcile only the affected domain or edge.',

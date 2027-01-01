@@ -37,6 +37,7 @@ use App\Support\EdgeRejectionReasons;
 use App\Support\Internet\InternetIntelligence;
 use App\Support\Internet\MeasurementData;
 use App\Support\LongWindowRateLimits;
+use App\Support\OriginCertificateCheck;
 use App\Support\OriginHealth;
 use App\Support\OriginPolicy;
 use App\Support\PlatformSettings;
@@ -198,7 +199,7 @@ class EdgeAgentController extends Controller
                 'identity_certificate' => $signed['certificate'], 'bootstrap_consumed_at' => now(),
                 'identity_certificate_serial' => $signed['serial'],
                 'identity_certificate_expires_at' => CarbonImmutable::parse($signed['expires_at']),
-                'identity_revoked_at' => null, 'registered_at' => now(), 'agent_version' => $data['agent_version'],
+                'identity_revoked_at' => null, 'identity_addresses' => null, 'registered_at' => now(), 'agent_version' => $data['agent_version'],
             ]);
             $newlyRegistered = true;
             $serving = $edge->isServing();
@@ -670,6 +671,32 @@ class EdgeAgentController extends Controller
     }
 
     /**
+     * The authorities a host accepts other hosts by, and the one that signs new identities. The checksum the agent sends is
+     * the document it has accepted, which is how the control plane knows who is ready for the next step of a replacement.
+     */
+    public function identityAuthorities(Request $request): JsonResponse
+    {
+        /** @var Edge $edge */
+        $edge = $request->attributes->get('edge');
+        $encoded = ArtifactSigner::encode(EdgeCertificateAuthority::document());
+        $checksum = hash('sha256', $encoded);
+        $known = self::knownChecksum($request);
+        if (preg_match('/^[0-9a-f]{64}$/', $known) === 1 && $edge->identity_authorities_checksum !== $known) {
+            $edge->forceFill(['identity_authorities_checksum' => $known])->saveQuietly();
+        }
+        if (hash_equals($checksum, $known)) {
+            return response()->json(['unchanged' => true, 'checksum' => $checksum]);
+        }
+        $expiresAt = now()->addMinutes(5)->timestamp;
+
+        return response()->json([
+            'encoded_payload' => base64_encode($encoded), 'checksum' => $checksum, 'signature' => ArtifactSigner::sign($checksum),
+            'expires_at' => $expiresAt,
+            'delivery_signature' => ArtifactSigner::signDelivery(ArtifactSigner::IDENTITY_AUTHORITIES_SCOPE, $checksum, 0, $expiresAt),
+        ]);
+    }
+
+    /**
      * How a DNS node pulls zones: where the primary listens, the catalog to follow, and the transfer
      * key, sealed to this edge's identity key so it is protected beyond the mTLS channel.
      */
@@ -926,7 +953,7 @@ class EdgeAgentController extends Controller
                     }
                     $expiresAt = min((int) ($current->payload['probe_expires_at'] ?? 0), now()->addSeconds($current->type === 'origin_test' ? 60 : 150)->timestamp);
                     if ($current->available_at === null && $expiresAt > now()->timestamp
-                        && ($current->type === 'origin_test' ? $current->currentOriginRecord() !== null : InternetIntelligence::enabled())) {
+                        && ($current->type === 'origin_test' ? $current->originTestWanted() : InternetIntelligence::enabled())) {
                         $encoded = ArtifactSigner::encode(['id' => $current->id, 'edge_id' => $edge->id, 'type' => $current->type, 'payload' => $current->payload]);
                         $checksum = hash('sha256', $encoded);
                         // The same task is never issued twice. An unanswered lease expires into
@@ -983,6 +1010,9 @@ class EdgeAgentController extends Controller
             'result.status' => ['required', 'in:healthy,unhealthy'], 'result.latency_ms' => ['nullable', 'integer', 'between:0,60000'],
             'result.resolved_address' => ['nullable', 'ip'], 'result.tls_result' => ['nullable'],
             'result.http_status' => ['nullable', 'integer', 'between:100,599'],
+            'result.certificate' => ['nullable', Rule::in(OriginCertificateCheck::RESULTS)], 'result.certificate_expires_at' => ['nullable', 'date_format:Y-m-d\TH:i:s\Z'],
+            'result.certificate_names' => ['nullable', 'array', 'max:5'], 'result.certificate_names.*' => ['string', 'max:255'],
+            'result.key_exchange' => ['nullable', 'in:classic_only'],
             'result.failure_reason' => ['nullable', 'in:dns_resolution_failed,blocked_destination,connect_timeout,connect_failed,tls_verification_failed,tls_handshake_failed,response_timeout,invalid_response,http_status_unhealthy,task_cancelled,task_expired,task_replayed,worker_unavailable,worker_busy'],
         ] : [
             'result.status' => ['required', 'in:completed,failed'],
@@ -1034,7 +1064,7 @@ class EdgeAgentController extends Controller
                 ]);
             }
         }
-        if ($row->type === 'origin_test' && isset($row->payload['record_id'])) {
+        if ($row->type === 'origin_test' && (isset($row->payload['record_id']) || isset($row->payload['candidate']))) {
             CompleteOriginProbe::apply($row->refresh());
         }
         if ($row->type === 'cache_purge' && $row->cache_purge_id !== null) {

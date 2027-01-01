@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Admin\Resources\Operations\Pages\ListOperations;
 use App\Jobs\ReconcileAllEdgeDomains;
+use App\Models\Domain;
 use App\Models\Operation;
 use App\Models\User;
 use Filament\Facades\Filament;
@@ -38,6 +39,23 @@ class OperationAcknowledgementTest extends TestCase
         $this->assertSame('failed', $failure->fresh()->status);
         $this->assertSame($admin->id, $failure->fresh()->acknowledged_by);
         $this->assertDatabaseHas('audit_logs', ['action' => 'operation.failure_acknowledged']);
+    }
+
+    public function test_the_api_list_filters_by_status_and_type_and_refuses_an_unknown_status(): void
+    {
+        $failure = $this->failedOperation();
+        $other = $this->failedOperation('dns.global_reconcile');
+        Operation::query()->create(['type' => 'edge.global_reconcile', 'status' => 'succeeded', 'input' => []]);
+        $this->actingAs(User::factory()->admin()->create());
+
+        $this->assertEqualsCanonicalizing([$failure->id, $other->id], $this->getJson('/api/admin/operations?status=failed')->assertOk()->json('data.*.id'));
+        $this->assertSame([$failure->id], $this->getJson('/api/admin/operations?status=failed&type=edge.global_reconcile')->assertOk()->json('data.*.id'));
+        $this->getJson('/api/admin/operations?status=broken')->assertUnprocessable()->assertJsonValidationErrors('status');
+
+        foreach (range(1, 50) as $number) {
+            $this->failedOperation();
+        }
+        $this->assertStringContainsString('status=failed', (string) $this->getJson('/api/admin/operations?status=failed')->assertOk()->json('links.next'));
     }
 
     public function test_only_administrators_can_acknowledge_and_only_failed_operations(): void
@@ -89,6 +107,21 @@ class OperationAcknowledgementTest extends TestCase
             ->callTableAction('retry', $global);
 
         Queue::assertPushed(ReconcileAllEdgeDomains::class);
+    }
+
+    public function test_a_claim_on_a_name_the_user_does_not_control_never_counts_against_the_platform(): void
+    {
+        $domain = Domain::query()->create(['name' => 'not-mine.test', 'display_name' => 'not-mine.test', 'lifecycle_state' => 'pending_verification', 'revision' => 1]);
+        $claim = $this->failedOperation('domain.nameservers_verify');
+        $claim->update(['input' => ['domain_id' => $domain->id], 'domain_id' => $domain->id, 'finished_at' => now()]);
+
+        $this->assertSame(0, Operation::query()->unresolvedFailures()->count());
+        config(['services.metrics.token' => 'metrics-test-token']);
+        $this->assertStringContainsString("cdnfoundry_operations_failed_recent 0\n", $this->scrapeMetrics('metrics-test-token')->assertOk()->getContent());
+
+        // The platform's own part of the same claim still counts: its zone could not be published.
+        $this->failedOperation('dns.zone_reconcile')->update(['input' => ['domain_id' => $domain->id], 'domain_id' => $domain->id]);
+        $this->assertSame(['dns.zone_reconcile'], Operation::query()->unresolvedFailures()->pluck('type')->all());
     }
 
     public function test_acknowledged_failures_do_not_count_in_the_failed_operations_metric(): void

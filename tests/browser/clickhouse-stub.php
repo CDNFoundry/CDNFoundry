@@ -108,7 +108,7 @@ if (str_contains($sql, 'AS cache_requests') || str_contains($sql, 'waf_engine, u
     }
     $end = $utc($_GET['param_to']);
     $base = ['event_type' => 'request', 'domain_id' => 1, 'hostname' => 'alpha-browser.example', 'method' => 'GET', 'path' => '/', 'status' => 200, 'scheme' => 'https',
-        'server_protocol' => 'h2', 'ssl_protocol' => 'TLSv1.3', 'ssl_cipher' => 'TLS_AES_256_GCM_SHA384', 'bytes_in' => 612, 'bytes_out' => 18230, 'bytes_sent' => 18790, 'request_time_ms' => 12,
+        'server_protocol' => 'h2', 'ssl_protocol' => 'TLSv1.3', 'ssl_cipher' => 'TLS_AES_256_GCM_SHA384', 'tls_group' => 'X25519MLKEM768', 'bytes_in' => 612, 'bytes_out' => 18230, 'bytes_sent' => 18790, 'request_time_ms' => 12,
         'client_ip' => '203.0.113.77', 'ip_version' => '4', 'country' => 'DE', 'continent' => 'EU', 'asn' => 64500, 'user_agent' => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'cache_status' => 'HIT', 'origin_latency_ms' => null, 'security_action' => 'allow', 'waf_profile' => 'balanced', 'waf_action' => 'pass', 'waf_rule_id' => 0, 'compression_encoding' => 'br', 'compression_ratio' => 3.4,
         'edge_id' => 'edge-without-a-registration', 'cell' => 'cell-01', 'pop' => 'ams', 'region' => 'europe'];

@@ -47,6 +47,7 @@ Hosts of one wave run side by side within two bounds. Both come from the rollout
 | --- | --- | --- | --- |
 | `parallel_total` | 12 | 1 to 64 | Most hosts changed at the same time. |
 | `pop_share_percent` | 34 | 1 to 50 | Most of one pool changed at the same time. A pool is the hosts of one role in one PoP, or the hubs of one region. A pool of two or more never loses its last host. |
+| `drain` | on | on or off | Take each PoP out of DNS for its restart. See [PoPs leave DNS](fleet-engine.md#pops-leave-dns). |
 | `soak_seconds` | 120 | 0 to 3600 | Wait after each wave before Fleet reads the limits. |
 | `error_rate_percent` | 2 | 0.1 to 100 | Halt when the share of 5xx answers of the changed hosts is above this. |
 | `p95_latency_ms` | 2000 | 50 to 60000 | Halt when the 95th percentile request time of the changed hosts is above this. |
@@ -128,6 +129,8 @@ It follows the rollout mode. In `serial`, the default, it changes one host at a 
 `--plan-only` to see the waves first. In Fleet web, **Config → Show the plan** lists the **Waves**, and **Deploy the
 changes** runs them when the rollout mode is waves.
 
+A configuration change does not take PoPs out of DNS.
+
 Only the hosts whose bundle changed are in the waves. **Changes that activate themselves keep one host at a time:** adding
 or removing a node, the object store, database, ClickHouse and monitoring lifecycles, the private network, host network
 mode, the packet filter, and rotating a secret in Fleet web.
@@ -147,7 +150,9 @@ at least one hub while another hub of that region changes.
 
 `python3 tests/e2e/fleet_rollout_330.py` drives the real engine over 330 fake hosts (323 serving hosts in 150 PoPs, and
 seven hosts that hold state). Each fake step sleeps for the time it takes on a real host, scaled down 50 times. With the
-defaults the release reached all 330 hosts in 89 minutes, against 87 minutes from the model. A failing canary, a failing
+other defaults the release reached all 330 hosts in 89 minutes, against 87 minutes from the model. That run had `drain` off. With it on, the
+default, the release took 297 minutes, because each PoP first waits about 6 minutes for resolvers. To shorten a large
+rollout, raise `parallel_total`, or use `--no-drain`. A failing canary, a failing
 host in the first PoP, and an error rate over the limit each halted with no host changed beyond the canary and its PoP.
 The step times are assumptions, so this shows the scheduling, not the speed of real hosts. Timing on real
 hardware is not measured yet.

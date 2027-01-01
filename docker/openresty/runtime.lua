@@ -983,7 +983,7 @@ local function build_limit_key_function()
     if #refused > 0 then ngx.log(ngx.ERR, "EDGE_IPV6_EXACT_CIDRS ignores ", #refused, " entries that are not IPv6 networks or exceed the limit of ", client_keys.MAXIMUM_EXCEPTIONS) end
     local compute = client_keys.new({pack = packed_address, prefix = prefix, exceptions = exceptions})
     -- The key of an address never changes while the worker runs, so recent ones are remembered (bounded, least recently used).
-    local memo = require("resty.lrucache").new(4096)
+    local memo = require("lru").new(4096)
     return function(value)
         if value == nil then return compute(value) end
         local key = memo:get(value)
@@ -1153,10 +1153,10 @@ function M.store_attach(decoded)
         return nil, "runtime store is older than the cell file"
     end
     if not S.hosts then
-        local lrucache = require "resty.lrucache"
-        S.hosts = lrucache.new(S.host_entries)
-        S.lists = lrucache.new(S.host_entries)
-        S.certificates = lrucache.new(S.certificate_entries)
+        local lru = require "lru"
+        S.hosts = lru.new(S.host_entries)
+        S.lists = lru.new(S.host_entries)
+        S.certificates = lru.new(S.certificate_entries)
     end
     S.active, S.cell = true, info.cell
     S.epoch = S.epoch + 1
@@ -1516,6 +1516,7 @@ function M.start()
     if os.getenv("EDGE_PEER_CACHE") == "true" then require("peer_cache").start(M) end
     if os.getenv("EDGE_CACHE_TIER") == "true" then require("cache_tier").start(M) end
     M.usage_start()
+    request_counts.authenticate(telemetry_proof_value())
     request_counts.start()
     load_leaked_passwords()
     geoip.refresh()
@@ -1791,11 +1792,15 @@ end
 -- Nginx refuses a request with more than max_headers of them (edge-runtime.conf) before any of this runs.
 local function request_headers() return (ngx.req.get_headers(0)) end
 
+-- How long a request waits for its score. A busy cell scores late, not wrong, and giving up costs more than waiting: the request is
+-- then inspected a second time. The wait is bounded, so a listener that stopped answering cannot hold requests for long.
+M.SCORE_TIMEOUT_MS = math.max(500, math.min(20000, tonumber(os.getenv("EDGE_WAF_SCORE_TIMEOUT_MS") or "") or 5000))
+
 local function score_request(body_limit, off_list)
     local outcome, body = waf_body.get(body_limit)
     if not waf_body.is_known(outcome) then return nil, outcome end
     local socket = ngx.socket.tcp()
-    socket:settimeouts(200, 1000, 2000)
+    socket:settimeouts(1000, 1000, M.SCORE_TIMEOUT_MS)
     local score_socket = os.getenv("EDGE_SCORE_SOCKET")
     local connected
     if score_socket then connected = socket:connect(score_socket) else connected = socket:connect("127.0.0.1", 9082) end
@@ -3132,6 +3137,24 @@ end
 
 function M.set_response_header(name, value) ngx.header[name] = value end
 
+-- Names other proxies use for the visitor's address. The origin gets the verified address in X-Forwarded-For and Forwarded; one of
+-- these could only come from the client, and an origin that reads it would believe any address the client writes.
+M.CLIENT_ADDRESS_HEADERS = {
+    "X-Real-IP", "X-Client-IP", "Client-IP", "X-Cluster-Client-IP", "X-Original-Forwarded-For", "X-Originating-IP",
+    "True-Client-IP", "CF-Connecting-IP", "CF-Connecting-IPv6", "Fastly-Client-IP",
+}
+-- The public headers the edge writes on a response, without their prefix: on a request they are forged.
+M.PUBLIC_HEADER_NAMES = {"ray", "pop", "cache-status", "mitigated", "diag-origin-status"}
+
+-- Runs after every rule has read the headers the client sent and before the domain's own header rules, so a rule can still match
+-- on these headers, and a value the domain sets itself reaches its origin.
+function M.clear_forged_headers(config)
+    for _, name in ipairs(M.CLIENT_ADDRESS_HEADERS) do ngx.req.clear_header(name) end
+    local public = config.settings and config.settings.public_headers
+    local prefix = type(public) == "table" and type(public.prefix) == "string" and public.prefix or "cdnf-"
+    for _, name in ipairs(M.PUBLIC_HEADER_NAMES) do ngx.req.clear_header(prefix .. name) end
+end
+
 local function request_header_rules(rules, request)
     local list = type(rules) == "table" and rules.headers
     if type(list) ~= "table" then return end
@@ -3150,7 +3173,41 @@ local function request_header_rules(rules, request)
     ngx.var.cdn_header_rules = tostring(budget) .. ":" .. table.concat(responding, ",")
 end
 
+-- HSTS, chosen for a whole domain. It is sent over HTTPS only. Turning it off sends max-age=0, so browsers forget it at their next
+-- visit, unless the origin has an opinion of its own.
+M.HSTS = {five_minutes = "max-age=300", one_week = "max-age=604800", one_year = "max-age=31536000"}
+
+function M.sets_transport_header(config)
+    local list = type(config.rules) == "table" and config.rules.headers
+    if type(list) ~= "table" then return false end
+    for index, rule in ipairs(list) do
+        if index > REQUEST_RULES_PER_TYPE then break end
+        local changes = type(rule) == "table" and type(rule.action) == "table" and rule.action.response
+        if type(changes) == "table" then
+            for _, change in ipairs(changes) do
+                if type(change) == "table" and tostring(change.name):lower() == "strict-transport-security" then return true end
+            end
+        end
+    end
+    return false
+end
+
+function M.strict_transport(config, rules_follow)
+    local choice = config and type(config.settings) == "table" and config.settings.hsts
+    if not choice or ngx.var.scheme ~= "https" then return end
+    -- A header rule of the domain wins. Rules do not run for an answer the edge writes itself, so it sends nothing that differs from them.
+    if not rules_follow and M.sets_transport_header(config) then return end
+    if choice == "off" then
+        if not ngx.header["Strict-Transport-Security"] then ngx.header["Strict-Transport-Security"] = "max-age=0" end
+        return
+    end
+    local value = M.HSTS[choice]
+    if value then ngx.header["Strict-Transport-Security"] = config.settings.hsts_subdomains == true and value .. "; includeSubDomains" or value end
+end
+
 function M.response_header_rules()
+    M.strict_transport(M.lookup(M.request_host()), true)
+    ngx.ctx.transport_header_done = true
     local ids = ngx.var.cdn_header_rules
     if not ids or ids == "" then return end
     local remaining, selected = ids:match("^(%d+):(.*)$")
@@ -3412,6 +3469,7 @@ function M.prepare_waf()
     -- These headers are overwritten before ModSecurity runs and removed again
     -- before proxying. A client therefore cannot select another tenant's mode.
     set_waf_mode(mode)
+    ngx.req.clear_header("X-CDNF-Internal-WAF-Off")
     ngx.req.set_header("X-CDNF-Internal-WAF-Threshold", tostring(threshold))
     ngx.req.set_header("X-CDNF-Internal-WAF-Paranoia", tostring(paranoia))
     -- Exclusions are not honored: switching a whole request to monitor mode let
@@ -3900,6 +3958,8 @@ function M.access()
             ngx.var.cdn_waf_body_limit = failure.telemetry
             if failure_outcome == "scoring_failed" or not WAF_FAILURES[failure_outcome] then
                 record_security_event(WAF_FAILURES.scoring_failed.reason)
+                -- The inline engine leaves out the same rules and categories, so a request the domain tuned for is not refused.
+                if #off > 0 then ngx.req.set_header("X-CDNF-Internal-WAF-Off", "," .. table.concat(off, ",") .. ",") end
             elseif waf_mode == "block" then
                 return security_reject(failure.status, failure.reason)
             end
@@ -4034,7 +4094,9 @@ function M.access()
     local rps = tonumber(limits.requests_per_second) or 100
     local burst = tonumber(limits.request_burst) or 200
     if client_requests and client_requests > rps + burst then return security_reject(429, "client_rate_exceeded") end
-    if domain_requests and domain_requests > rps * 8 + burst then return security_reject(429, "domain_rate_exceeded") end
+    -- A snapshot from a control plane that does not send the domain's own limit yet gets the value that used to be fixed.
+    local domain_rps = tonumber(limits.domain_requests_per_second) or (rps * 8 + burst)
+    if domain_requests > domain_rps then return security_reject(429, "domain_rate_exceeded") end
     local client_connection_key = "security:conn:client:" .. tostring(config.domain) .. ":" .. client_hash
     local domain_connection_key = "security:conn:domain:" .. tostring(config.domain)
     local client_connections = ngx.shared.traffic_limits:incr(client_connection_key, 1, 0)
@@ -4081,6 +4143,7 @@ function M.access()
         if rewrite_query ~= false then ngx.req.set_uri_args(rewrite_query) end
         note_request_rule("rewrite", rewrite_rule.id)
     end
+    M.clear_forged_headers(config)
     request_header_rules(request_rules, request)
     local cache = config.cache or {}
     prepare_compression(config, emergency)
@@ -4158,6 +4221,7 @@ function M.origin_access()
     local config, served = M.lookup(host)
     if not config then return security_reject(421, "unknown_host") end
     ngx.req.clear_header("X-CDNF-Internal-WAF-Mode")
+    ngx.req.clear_header("X-CDNF-Internal-WAF-Off")
     ngx.req.clear_header("X-CDNF-Internal-WAF-Threshold")
     ngx.req.clear_header("X-CDNF-Internal-WAF-Paranoia")
     ngx.ctx.security_domain = config.domain_id or config.domain
@@ -4257,8 +4321,7 @@ function M.origin_access()
     -- nginx switches protocols only while the request still carries its Upgrade header. The outgoing value is set from
     -- $origin_upgrade, so keeping the incoming one for an admitted WebSocket never reaches the origin as received.
     if not websocket_upgrade then ngx.req.clear_header("Upgrade") end
-    if origin.scheme == "https" and origin.verify_tls == true then return ngx.exec("@proxy_verified") end
-    if origin.scheme == "https" then return ngx.exec("@proxy_unverified_https") end
+    if origin.scheme == "https" then return ngx.exec(require("origin_key_exchange").location(origin)) end
     return ngx.exec("@proxy_http")
 end
 
@@ -4387,6 +4450,7 @@ function M.public_headers()
     local host = M.request_host()
     local config = M.lookup(host)
     M.alternative_service(config)
+    if not ngx.ctx.transport_header_done then M.strict_transport(config, false) end
     local public = config and config.settings and config.settings.public_headers
     if type(public) ~= "table" then return end
     local prefix = public.prefix
@@ -4469,6 +4533,9 @@ cache_control_directives = function(raw)
     return directives
 end
 
+-- NGX_BUSY: nginx ends the attempts of this location and goes to its error page.
+M.NO_MORE_ATTEMPTS = -3
+
 function M.balance()
     -- The peer is numeric, so a rebinding DNS answer cannot change the TCP
     -- destination after this check. Recheck on every retry as well.
@@ -4479,6 +4546,7 @@ function M.balance()
     -- A runtime update can remove a pool between the two phases; the hostname's own origin then supplies the same platform policy.
     if ngx.var.cdn_origin_role == "pool" then origin = M.LOAD_BALANCING.origin(config, ngx.var.cdn_pool_origin) or origin end
     local peer = (ngx.var.origin_address or ""):gsub("^%[", ""):gsub("%]$", "")
+    if ngx.ctx.origin_retry_budget_set and require("origin_key_exchange").stop_attempts() then return ngx.exit(M.NO_MORE_ATTEMPTS) end
     if not origin or not allowed_origin_ports[tonumber(ngx.var.origin_port)]
         or blocked(peer, origin.private_allowlist, origin.blocked_networks, origin.blocked_addresses) then
         error("blocked_destination")
@@ -4585,9 +4653,30 @@ function M.client_limit_key(address)
     return address
 end
 
+-- Refusals that need no work from the cell, so a flood can cause them far faster than a log line can be read.
+M.THINNED_REASONS = {
+    client_rate_exceeded = true, client_connections_exceeded = true, domain_rate_exceeded = true, domain_connections_exceeded = true,
+    client_temporarily_blocked = true,
+}
+M.REFUSED_LINES_PER_SECOND = 50
+M.REFUSED_SECOND, M.REFUSED_LINES = 0, 0
+
+-- Each worker writes at most REFUSED_LINES_PER_SECOND lines a second for requests over a limit. The others are counted exactly, like
+-- the requests of a domain that keeps only some raw rows, so analytics and security totals do not change; only raw rows are fewer.
+function M.thin_refusals()
+    if not M.THINNED_REASONS[ngx.var.cdn_security_reason_logged or ""] then return end
+    local now = ngx.time()
+    if now ~= M.REFUSED_SECOND then M.REFUSED_SECOND, M.REFUSED_LINES = now, 0 end
+    M.REFUSED_LINES = M.REFUSED_LINES + 1
+    if M.REFUSED_LINES <= M.REFUSED_LINES_PER_SECOND then return end
+    ngx.var.cdn_log_thinned = "1"
+    ngx.var.cdn_log_counted = "1"
+end
+
 function M.finish()
     M.usage_count()
     record_waf_outcome()
+    M.thin_refusals()
     -- After the WAF outcome, so the count carries the same decision as the log line. /healthz writes none and is not counted.
     if ngx.var.cdn_log_counted == "1" and ngx.var.uri ~= "/healthz" then
         local proof = ngx.var.cdn_telemetry_proof
@@ -4676,6 +4765,11 @@ function M.origin_done()
 end
 
 function M.origin_failure()
+    local classic = require("origin_key_exchange").fall_back()
+    if classic then
+        request_counts.handshake("none", "none", "failed")
+        return ngx.exec(classic)
+    end
     if ngx.var.cdn_security_reason ~= "" then
         if diagnostic_headers_enabled() then ngx.header["X-CDNF-Security-Reason"] = ngx.var.cdn_security_reason end
         -- A refusal of the edge's own (a closed circuit, no origin capacity) answers with the neutral page, never nginx's built-in one.

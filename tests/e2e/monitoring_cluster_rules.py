@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from cdnfoundry_fleet import monitoring_cluster as cluster  # noqa: E402
 
-IMAGE = "prom/prometheus:v3.13.3@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7"
+IMAGE = "prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9"
 SOURCE = ROOT / "docker/prometheus"
 CENTRAL_JOBS = {"cdnfoundry-control", "federate", "prometheus", "alertmanager", "loki", "loki-member"}
 
@@ -85,6 +85,9 @@ SCENARIOS: dict[str, tuple[list[tuple[str, str]], dict[str, int]]] = {
     "waf spike": ([(f'cdnf_edge_security_events_total{{{EDGE},class="waf"}}', "0x100 0+600x30"),
                    (f'cdnf_edge_security_events_total{{{EDGE},class="cache_abuse_detected"}}', "0x100 0+600x30")], {"WafBlockSpike": 112, "CacheAbuseDetectedSpike": 112}),
     "request flood": ([(f'cdnf_edge_requests_total{{{EDGE},status_class="2xx",cache_status="MISS"}}', "0+600x100 60000+60000x20")], {"RequestFloodOnEdge": 107}),
+    "domain request limit": ([(f'cdnf_edge_security_events_total{{{EDGE},class="domain_rate_exceeded"}}', "0+600x20")], {"DomainRequestLimitReached": 12}),
+    "tls version share": ([(f'cdnf_edge_tls_requests_total{{{EDGE},version="TLSv1.3"}}', "0+5400x1440 7776000+600x120"),
+                           (f'cdnf_edge_tls_requests_total{{{EDGE},version="TLSv1.2"}}', "0+600x1440 864000+5400x120")], {"TlsVersionShareChanged": 1515}),
     "packet filter": ([(f"cdnf_packet_filter_attached{{{HOST}}}", "0x20")], {"PacketFilterNotAttached": 15}),
     "dns flood": ([(f'cdnf_dns_queries_total{{{DNS},rcode="NXDOMAIN",outcome="answered"}}', "0+6000x20"),
                    (f'cdnf_dns_queries_total{{{DNS},rcode="REFUSED",outcome="response_limit"}}', "0+3000x20")], {"DnsNxdomainFlood": 15, "DnsResponseLimitSpike": 15}),

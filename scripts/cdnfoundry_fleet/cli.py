@@ -343,6 +343,7 @@ def parser() -> argparse.ArgumentParser:
     links.add_argument("--range4", help="IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses")
     links.add_argument("--range6", help="IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64)")
     links.add_argument("--port", type=int, help="First UDP port of the tunnel (default 51830)")
+    links.add_argument("--encrypt", choices=("on", "off"), help="plan and apply: send database, cache, queue, and application traffic between hosts through the WireGuard tunnel, also where a private path exists (on for a network that is set up for the first time; otherwise unchanged)")
     links.add_argument("--node", action="append", help="rotate: only these nodes (default every node with a tunnel)")
     links.add_argument("--json", action="store_true", help="Print the result as JSON")
 
@@ -416,12 +417,16 @@ def parser() -> argparse.ArgumentParser:
     up.add_argument("--canary", help="Update only this edge host and stop; run the same command without --canary to promote the update. With --waves: the host that goes first in the rollout")
     up.add_argument("--waves", action="store_true", default=None, help="Roll the release out in waves (canary host, rest of its PoP, 5 percent, 25 percent, the rest, then the hosts that hold state) and halt on a failure or a limit. Default: the rollout mode of `configure-rollout`")
     up.add_argument("--no-waves", dest="waves", action="store_false", help="Update one host at a time even when the rollout mode is waves")
+    up.add_argument("--drain", action="store_true", default=None, help="Take each PoP out of DNS before its restart and put it back afterwards, which adds about 6 minutes per PoP. Default: the setting of `configure-rollout`, which is on")
+    up.add_argument("--no-drain", dest="drain", action="store_false", help="Restart each PoP while DNS still publishes it: faster, but visitors can see refused connections for about half a minute")
     up.add_argument("--image-archive", action="append", help="`docker save` archive to load on hosts that cannot reach a registry; repeatable")
     ro_cmd = sub.add_parser("rollout", parents=[command_common], help="a rollout in waves: `status`, `resume` after a halt, `rollback` to return its hosts, `groups` to list hosts by region and PoP")
     ro_cmd.add_argument("rollout_action", choices=["status", "resume", "rollback", "groups"], help="status shows the waves and why a rollout halted; resume continues it with the same release; rollback returns every host it changed; groups lists the enabled hosts by region and PoP")
     ro_cmd.add_argument("--json", action="store_true", help="Print the result as JSON")
     cr = sub.add_parser("configure-rollout", parents=[command_common], help="Set how a release rolls out: the mode and the bounds and health limits of the waves")
     cr.add_argument("--mode", choices=list(ROLLOUT_MODES), help="serial changes one host at a time (default); waves runs the waves of `upgrade --waves` for every upgrade")
+    cr.add_argument("--drain", action="store_true", default=None, help="take each PoP out of DNS before an upgrade restarts it (default)")
+    cr.add_argument("--no-drain", dest="drain", action="store_false", help="restart each PoP while DNS still publishes it")
     cr.add_argument("--parallel-total", type=int, help="most hosts changed at the same time (1 to 64, default 12)")
     cr.add_argument("--pop-share-percent", type=int, help="most of one role in one PoP changed at the same time, never the last of two or more (1 to 50, default 34)")
     cr.add_argument("--soak-seconds", type=int, help="wait after each wave before the health reading (0 to 3600, default 120)")
@@ -496,6 +501,14 @@ def parser() -> argparse.ArgumentParser:
     ct = sub.add_parser("cache-tier", parents=[command_common], help="the regional cache tier (origin shield), off by default: make an edge host part of the tier of its region (`add`), take it out (`remove`), or show the tier of each region (`status`). `apply-config` deploys the change")
     ct.add_argument("cache_tier_action", choices=["add", "remove", "status"])
     ct.add_argument("node", nargs="?", help="Edge host for `add` and `remove`")
+    kx = sub.add_parser("key-exchange", parents=[command_common], help="the post-quantum key exchange, offered beside the classic ones by default: stop or start offering it in one direction (`set`), for the fleet or one host, or show the choices (`status`). `apply-config` deploys the change")
+    kx.add_argument("key_exchange_action", choices=["status", "set"])
+    kx.add_argument("direction", nargs="?", help="Which connections: `visitors` to the edges, edges to the `origins`, `internal` ones between edges, hubs and the control plane, or the `panels`, API, Grafana and log delivery")
+    kx.add_argument("value", nargs="?", help="`auto` offers both, `classic` only the classic ones, `inherit` removes the choice of one host")
+    kx.add_argument("--node", help="Change one host instead of the fleet")
+    ia = sub.add_parser("identity-authority", parents=[command_common], help="replace the authority behind edge identities without enrolling a host again: trust a next one (`start`), issue from it (`issue`), remove the old one (`finish`), undo the last step (`back`), or show who has followed (`status`). `apply-config` deploys each step")
+    ia.add_argument("identity_authority_action", choices=["status", "start", "issue", "back", "finish"])
+    ia.add_argument("--leave-behind", action="store_true", help="Take the step although some hosts have not followed; those have to be enrolled again")
     hn = sub.add_parser("host-network", parents=[command_common], help="the optional host network mode of an edge host: the cells listen on the pool addresses and the gateway holds no listener. `enable` and `disable` check every step; `enable-http3` and `disable-http3` add or remove HTTP/3 on a host in the mode; `status` shows where a host is")
     hn.add_argument("host_network_action", choices=["enable", "disable", "status", "enable-http3", "disable-http3"])
     hn.add_argument("node", nargs="?", help="Node name (status without one shows every host that has the mode)")
@@ -1015,6 +1028,23 @@ def _peer_cache(args: argparse.Namespace, store: FleetState) -> int:
     return EXIT_OK
 
 
+def _key_exchange(args: argparse.Namespace, store: FleetState) -> int:
+    from . import key_exchange
+
+    state = store.load()
+    if args.key_exchange_action == "status":
+        print(json.dumps(key_exchange.status(state), indent=2))
+        return EXIT_OK
+    if not args.direction or not args.value:
+        raise ValidationError("set needs a direction and a value, for example `key-exchange set visitors classic`")
+    candidate = key_exchange.change(state, args.direction, args.value, args.node)
+    store.validate(candidate, require_secrets=False)
+    store._write(candidate)
+    print(json.dumps(key_exchange.status(candidate), indent=2))
+    print("Run `apply-config` to deploy the change.", file=sys.stderr)
+    return EXIT_OK
+
+
 def _cache_tier(args: argparse.Namespace, store: FleetState) -> int:
     from . import cache_tier
 
@@ -1069,6 +1099,8 @@ def execute(args: argparse.Namespace) -> int:
             return _setup(args, store, output_dir, config)
         if args.command == "peer-cache":
             return _peer_cache(args, store)
+        if args.command == "key-exchange":
+            return _key_exchange(args, store)
         if args.command == "cache-tier":
             return _cache_tier(args, store)
         if args.command == "init":
@@ -1203,7 +1235,7 @@ def execute(args: argparse.Namespace) -> int:
                               "next": "set-secret the password if the database is remote, then render and upgrade the control node"
                               if args.mode == "remote" else "render and upgrade the control node"}))
         elif args.command == "configure-rollout":
-            changes = {k: getattr(args, k) for k in ("mode", "parallel_total", "pop_share_percent", "soak_seconds", "error_rate_percent", "p95_latency_ms", "store_lag_seconds")
+            changes = {k: getattr(args, k) for k in ("mode", "drain", "parallel_total", "pop_share_percent", "soak_seconds", "error_rate_percent", "p95_latency_ms", "store_lag_seconds")
                        if getattr(args, k) is not None}
             settings = rollout.normalize_settings({**state["features"].get("rollout", {}), **changes})
             store.configure_feature(state, "rollout", settings)
@@ -1400,6 +1432,10 @@ def import_secret_env(store: FleetState, node: str, role: str, env: dict[str, st
         "PDNS_API_KEY": "pdns-api-key",
         "EDGE_STATUS_TOKEN": "edge-status-token",
     }
+    if env.get("APP_KEY") and not env.get("EDGE_ARTIFACT_SIGNING_KEY"):
+        # Without a key of its own the installation signs with APP_KEY, and its edges trust only that. A new value would make them refuse updates.
+        env = {**env, "EDGE_ARTIFACT_SIGNING_KEY": env["APP_KEY"]}
+        print(f"{node}: this installation signs artifacts with APP_KEY. Fleet keeps that, so the edges go on. Give the signing key a value of its own with docs/operations/signing-key-rotation.md.", file=sys.stderr)
     for key, name in global_map.items():
         if env.get(key):
             path = store.secret_path(name)
@@ -1652,7 +1688,8 @@ def _object_store(args: argparse.Namespace, engine: Any) -> int:
 def _network(args: argparse.Namespace, engine: Any) -> int:
     ops = engine.network_ops()
     action = args.network_action
-    options = {"range4": args.range4, "range6": args.range6, "port": args.port}
+    options = {"range4": args.range4, "range6": args.range6, "port": args.port,
+               "encrypt": None if args.encrypt is None else args.encrypt == "on"}
     if action == "status":
         result = ops.status()
         if args.json:
@@ -1941,6 +1978,14 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             if len(recorded) < len(names):
                 print(f"\n{len(names) - len(recorded)} host(s) have not been read. Run with --refresh.")
         return EXIT_OK
+    if args.command == "identity-authority":
+        from . import identity_authority
+
+        if args.identity_authority_action == "status":
+            print(json.dumps(identity_authority.status(engine), indent=2))
+            return EXIT_OK
+        print(json.dumps(identity_authority.change(engine, args.identity_authority_action, args.leave_behind)))
+        return EXIT_OK
     if args.command == "host-network":
         from . import host_network
 
@@ -2044,7 +2089,7 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
         key = Path(args.key_file).read_text(encoding="utf-8") if args.key_file else None
         archives = [Path(name) for name in args.image_archive or []]
         waves = args.waves if args.waves is not None else (engine.rollout_settings()["mode"] == "waves" and not args.canary)
-        plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
+        plan, manifest, diff = engine.upgrade_plan(document, key_pem=key, canary=args.canary, archives=archives, waves=waves, drain=args.drain)
         held = engine.held_canary()
         print(f"Profile: {manifest['profile']}; irreversible migration: {'yes' if diff.migrations else 'no'}")
         for name, (old, new) in diff.images.items():
@@ -2068,9 +2113,9 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             action += f", promoting the canary on {held['node']}"
         _confirm(args, action + (f" for update request {args.request}" if args.request else ""))
         if args.request:
-            result = ControlActions(engine).upgrade_for_request(args.request, document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
+            result = ControlActions(engine).upgrade_for_request(args.request, document, key_pem=key, canary=args.canary, archives=archives, waves=waves, drain=args.drain)
         else:
-            result = engine.upgrade(document, key_pem=key, canary=args.canary, archives=archives, waves=waves)
+            result = engine.upgrade(document, key_pem=key, canary=args.canary, archives=archives, waves=waves, drain=args.drain)
         # Stopping after the canary is what was asked for, not a failure.
         if result.held and not result.halted:
             print(json.dumps({"ok": True, "held": True, "detail": result.detail}))

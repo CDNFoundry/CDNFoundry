@@ -47,7 +47,7 @@ is not assigned to anyone and has no limit of 20 pending claims.
 | --- | --- | --- |
 | **Force verify (local test)** | While the domain is unverified | Marks the nameservers verified without checking public DNS. For local test stacks only: it does not prove the delegation. The audit log records it |
 | **Move service pool** | When the domain has a proxied record | Moves the domain to another pool. The new pool starts serving first; the old one stops only after the new one is ready |
-| **Quarantine domain** | When the domain has a proxied record and is not quarantined | Sets the security state to *quarantined* and moves the domain to the quarantine pool, which starts serving before the shared pool lets go |
+| **Quarantine domain** | When the domain has a proxied record and is not quarantined | Sets the security state to *quarantined* and moves the domain to the quarantine pool, which starts serving before the shared pool lets go. If that pool is missing, disabled, or withdrawn, a **Nothing was changed** notice says which |
 | **Return to normal** | While *restricted* or *quarantined* | Sets the state to *recovering* and moves the domain back to a shared pool |
 
 The procedures: [Multi-cell pools](../../operations/multi-cell-pools.md) for

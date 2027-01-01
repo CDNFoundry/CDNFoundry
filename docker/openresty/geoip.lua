@@ -2,8 +2,8 @@
 local M = {}
 -- Recent answers per address, bounded and least recently used. They are dropped whenever a database is replaced. Outside OpenResty
 -- (the module's own reload test runs on plain Lua) there is no cache and every call looks the address up.
-local has_lrucache, lrucache = pcall(require, "resty.lrucache")
-local remembered = has_lrucache and assert(lrucache.new(8192)) or nil
+local has_lrucache = pcall(require, "resty.lrucache")
+local remembered = has_lrucache and assert(require("lru").new(8192)) or nil
 local databases = {
     geography = {environment = "GEOIP_DATABASE"},
     asn = {environment = "GEOIP_ASN_DATABASE"},
