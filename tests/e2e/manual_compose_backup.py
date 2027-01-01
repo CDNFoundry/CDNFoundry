@@ -25,7 +25,7 @@ import manual_compose_install as install
 
 MAINTAIN = install.ROOT / "docs/deployment/manual/maintain.md"
 NODE_TYPES = install.ROOT / "docs/deployment/manual/node-types.md"
-S3_IMAGE = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168"
+S3_IMAGE = "chrislusf/seaweedfs:4.60@sha256:0a796e4ce986c7ebe3993de8b356ef5c702fe113f18ce999b82f872170e98bae"
 S3_ADDRESS = f"{install.SUBNET}.40"
 ACCESS_KEY, SECRET_KEY = "manual-backup-key", "manual-backup-secret-for-a-disposable-store"
 

@@ -22,7 +22,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[2] if len(pathlib.Path(__file__).resolve().parents) > 2 else pathlib.Path("/")
 PDNS_IMAGE = "powerdns/pdns-auth-51:5.1.8@sha256:4818a2084b014ac8c2e137a2c16a05ee7e42dc7af062f833ee9d253009bea758"
 DNSDIST_IMAGE = "powerdns/dnsdist-21:2.1.4@sha256:ec1347acec79e331b70516ca34a97f19f9f7e193fdd0010431278a9c21817d23"
-STORE_IMAGE = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168"
+STORE_IMAGE = "chrislusf/seaweedfs:4.60@sha256:0a796e4ce986c7ebe3993de8b356ef5c702fe113f18ce999b82f872170e98bae"
 LIGHTNING_STREAM_IMAGE = os.environ.get("CDNF_LIGHTNING_STREAM_IMAGE", "cdnfoundry/lightning-stream:e2e")
 API_KEY = "pdns-dev-api-key"
 BUCKET = "cdnfoundry-dns-lightning"
