@@ -1408,6 +1408,10 @@ def import_secret_env(store: FleetState, node: str, role: str, env: dict[str, st
         "PDNS_API_KEY": "pdns-api-key",
         "EDGE_STATUS_TOKEN": "edge-status-token",
     }
+    if env.get("APP_KEY") and not env.get("EDGE_ARTIFACT_SIGNING_KEY"):
+        # Without a key of its own the installation signs with APP_KEY, and its edges trust only that. A new value would make them refuse updates.
+        env = {**env, "EDGE_ARTIFACT_SIGNING_KEY": env["APP_KEY"]}
+        print(f"{node}: this installation signs artifacts with APP_KEY. Fleet keeps that, so the edges go on. Give the signing key a value of its own with docs/operations/signing-key-rotation.md.", file=sys.stderr)
     for key, name in global_map.items():
         if env.get(key):
             path = store.secret_path(name)
@@ -1950,10 +1954,6 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             if len(recorded) < len(names):
                 print(f"\n{len(names) - len(recorded)} host(s) have not been read. Run with --refresh.")
         return EXIT_OK
-    if args.command == "host-network":
-        from . import host_network
-
-        if args.host_network_action == "status":
     if args.command == "identity-authority":
         from . import identity_authority
 
@@ -1962,6 +1962,10 @@ def _engine_command_body(args: argparse.Namespace, store: FleetState, output_dir
             return EXIT_OK
         print(json.dumps(identity_authority.change(engine, args.identity_authority_action, args.leave_behind)))
         return EXIT_OK
+    if args.command == "host-network":
+        from . import host_network
+
+        if args.host_network_action == "status":
             print(json.dumps(host_network.status(engine, args.node), indent=2))
             return EXIT_OK
         if not args.node:

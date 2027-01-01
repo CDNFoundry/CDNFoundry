@@ -2115,3 +2115,15 @@ def test_every_node_role_has_a_place_in_the_deploy_order() -> None:
     assert set(ROLE_ORDER) == ROLES
     nodes = {f"n-{role}": {"role": role, "enabled": True} for role in ROLES}
     assert sorted(order_nodes(nodes)) == sorted(nodes)
+
+
+def test_an_adopted_installation_keeps_the_key_its_edges_trust(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from cdnfoundry_fleet.cli import import_secret_env
+
+    store = FleetState(tmp_path / "state")
+    store.init({"operator_domain": "ops.example.test", "platform_domain": "cdn.example.test", "release": "v2.0.0", "acme_email": "acme@example.test"})
+    import_secret_env(store, "control-1", "control", {"APP_KEY": "base64:" + "A" * 43 + "="})
+    assert store.read_secret("artifact-signing-key") == store.read_secret("app-key")
+    assert "signing-key-rotation" in capsys.readouterr().err
+    import_secret_env(store, "control-1", "control", {"APP_KEY": "base64:" + "A" * 43 + "=", "EDGE_ARTIFACT_SIGNING_KEY": "b" * 64})
+    assert store.read_secret("artifact-signing-key") == "b" * 64 and capsys.readouterr().err == ""
