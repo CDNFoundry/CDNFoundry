@@ -7,7 +7,7 @@ manager inside a host, so deploying bundles and the boot unit are not covered he
 
 The layout: `control` and `near` share a LAN. `far` is elsewhere and holds the same private address as `near`. `sixonly`
 has its IPv4 UDP to the control node dropped. `edge6` and `hub6` have no usable public IPv4. `db1`, `db2`, `app1` are a
-database standby, a witness, and an application node.
+database standby, a witness, and an application node; `app1` joins the LAN of `control` for the encryption check.
 
 Needs Docker and a kernel with WireGuard already loaded. Run: python3 tests/e2e/private_network.py
 Everything it creates is named with one random prefix and removed at the end.
@@ -229,6 +229,53 @@ def postgres_and_etcd(state) -> None:
     assert sender == standby, f"replication arrives from {sender}, not from the tunnel address {standby}"
 
 
+def read_on_the_wire(host: str, text: str, action) -> int:
+    """How many packets on the host's network, outside its tunnel interface, show `text` while `action` runs."""
+    code = ("import socket,sys,time\n"
+            "s=socket.socket(socket.AF_PACKET,socket.SOCK_RAW,socket.ntohs(3)); s.settimeout(0.2); open('/tmp/sniffing','w').close()\n"
+            "end=time.monotonic()+5; found=seen=0\n"
+            "while time.monotonic()<end:\n"
+            "    try: data,where=s.recvfrom(65535)\n"
+            "    except TimeoutError: continue\n"
+            "    if where[0] in ('lo','cdnf0'): continue\n"
+            "    seen+=1; found+=sys.argv[1].encode() in data\n"
+            "assert seen, 'nothing was captured'\n"
+            "print(found)\n")
+    sh(host, "rm -f /tmp/sniffing; cat > /tmp/sniff.py", stdin=code.encode())
+    found: list[str] = []
+    sniffer = threading.Thread(target=lambda: found.append(sh(host, f"python3 /tmp/sniff.py {text}")))
+    sniffer.start()
+    sh(host, "for i in $(seq 50); do [ -f /tmp/sniffing ] && exit 0; sleep 0.1; done; exit 1")
+    action()
+    sniffer.join()
+    return int(found[0])
+
+
+def encrypted_data(store: FleetState, fleet: FleetEngine) -> None:
+    """A real Valkey between two hosts of one LAN: its commands are readable on the wire until the data is sent through the tunnel."""
+    step("encryption of data between hosts that share a private network")
+    ops = fleet.network_ops()
+    docker("network", "connect", "--ip", f"{LAN}.4", f"{RUN}-lan", name("app1"))
+    valkey = pinned("redis")
+    run_container("valkey", "--network", f"container:{name('control-1')}", valkey, "valkey-server", "--protected-mode", "no")
+    run_container("valkey-client", "--network", f"container:{name('app1')}", valkey, "sleep", "600")
+
+    def client(*command: str) -> str:
+        target = store.load()["features"]["network"]["links"]["app1|control-1"]["addresses"]["control-1"]
+        return docker("exec", name("valkey-client"), *command[:1], "-h", target, *command[1:])
+
+    for encrypt, path in ((None, "private"), (True, "tunnel"), (False, "private")):
+        ops.apply(encrypt=encrypt)
+        link = store.load()["features"]["network"]["links"]["app1|control-1"]
+        assert (link["path"], link["encrypted"]) == (path, path == "tunnel"), link
+        marker = "session-" + secrets.token_hex(8)
+        seen = read_on_the_wire("control-1", marker, lambda: client("valkey-cli", "set", "key", marker))
+        assert client("valkey-cli", "get", "key") == marker
+        assert (seen == 0) == (path == "tunnel"), f"{seen} packets show the command on the {path} path"
+        speed = client("valkey-benchmark", "-t", "ping_mbulk", "-c", "1", "-n", "5000", "-q").splitlines()[-1].split("\r")[-1]
+        print(f"   {path}: {seen} readable packets; one connection: {speed.strip()}", flush=True)
+
+
 def shared_cache(store: FleetState, fleet: FleetEngine) -> None:
     """The hosts of a PoP that share a cache reach each other's listeners with no address entered, and only then."""
     step("one cache per PoP: paths and ports without an entered address")
@@ -308,6 +355,9 @@ def main() -> None:
     assert fetch("app1", address(state, "control-1"), 5432) == 16 << 20
     assert fetch("control-1", address(state, "app1"), 8080) == 16 << 20
     assert fetch("far", address(state, "control-1"), 5432) == -1, "only the application node reaches the database listener"
+
+    encrypted_data(store, fleet)
+    state = store.load()
 
     postgres_and_etcd(state)
 
