@@ -3173,7 +3173,41 @@ local function request_header_rules(rules, request)
     ngx.var.cdn_header_rules = tostring(budget) .. ":" .. table.concat(responding, ",")
 end
 
+-- HSTS, chosen for a whole domain. It is sent over HTTPS only. Turning it off sends max-age=0, so browsers forget it at their next
+-- visit, unless the origin has an opinion of its own.
+M.HSTS = {five_minutes = "max-age=300", one_week = "max-age=604800", one_year = "max-age=31536000"}
+
+function M.sets_transport_header(config)
+    local list = type(config.rules) == "table" and config.rules.headers
+    if type(list) ~= "table" then return false end
+    for index, rule in ipairs(list) do
+        if index > REQUEST_RULES_PER_TYPE then break end
+        local changes = type(rule) == "table" and type(rule.action) == "table" and rule.action.response
+        if type(changes) == "table" then
+            for _, change in ipairs(changes) do
+                if type(change) == "table" and tostring(change.name):lower() == "strict-transport-security" then return true end
+            end
+        end
+    end
+    return false
+end
+
+function M.strict_transport(config, rules_follow)
+    local choice = config and type(config.settings) == "table" and config.settings.hsts
+    if not choice or ngx.var.scheme ~= "https" then return end
+    -- A header rule of the domain wins. Rules do not run for an answer the edge writes itself, so it sends nothing that differs from them.
+    if not rules_follow and M.sets_transport_header(config) then return end
+    if choice == "off" then
+        if not ngx.header["Strict-Transport-Security"] then ngx.header["Strict-Transport-Security"] = "max-age=0" end
+        return
+    end
+    local value = M.HSTS[choice]
+    if value then ngx.header["Strict-Transport-Security"] = config.settings.hsts_subdomains == true and value .. "; includeSubDomains" or value end
+end
+
 function M.response_header_rules()
+    M.strict_transport(M.lookup(M.request_host()), true)
+    ngx.ctx.transport_header_done = true
     local ids = ngx.var.cdn_header_rules
     if not ids or ids == "" then return end
     local remaining, selected = ids:match("^(%d+):(.*)$")
@@ -4417,6 +4451,7 @@ function M.public_headers()
     local host = M.request_host()
     local config = M.lookup(host)
     M.alternative_service(config)
+    if not ngx.ctx.transport_header_done then M.strict_transport(config, false) end
     local public = config and config.settings and config.settings.public_headers
     if type(public) ~= "table" then return end
     local prefix = public.prefix
