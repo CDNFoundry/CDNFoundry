@@ -143,7 +143,8 @@ class PKI:
                 current = json.loads(meta.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
                 current = {}
-            if all(current.get(k) == v for k, v in expected.items()) and current.get("additional_ips") == expected.get("additional_ips"):
+            same = all(current.get(k) == v for k, v in expected.items()) and current.get("additional_ips") == expected.get("additional_ips")
+            if same and not self._ends_soon(cert):
                 self._validate_pair(key, cert, ca=ca)
                 ensure_mode(key, 0o600)
                 ensure_mode(cert, 0o644)
@@ -291,6 +292,12 @@ class PKI:
     def _lasts(certificate: Path) -> bool:
         """Whether a certificate is still valid in thirty days."""
         return subprocess.run(["openssl", "x509", "-in", str(certificate), "-checkend", str(30 * 86400), "-noout"], capture_output=True).returncode == 0
+
+    @classmethod
+    def _ends_soon(cls, certificate: Path) -> bool:
+        """A damaged file is not a certificate that ends: it is refused, never replaced."""
+        readable = subprocess.run(["openssl", "x509", "-in", str(certificate), "-noout"], capture_output=True).returncode == 0
+        return readable and not cls._lasts(certificate)
 
     def copy_node_material(self, node: dict[str, object], destination: Path, *, include_private_key: bool = True) -> None:
         server_ca, cert, key = self.ensure_node_certificate(node)

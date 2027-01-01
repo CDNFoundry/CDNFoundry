@@ -1638,6 +1638,29 @@ def test_quick_starts_document_json_setup_mtls_and_remote_postgres() -> None:
     assert "set-secret --from-file" in multi_region
 
 
+def test_a_node_certificate_is_replaced_in_its_last_thirty_days_and_a_damaged_one_never(tmp_path: Path) -> None:
+    from cdnfoundry_fleet.certs import PKI
+    pki = PKI(tmp_path / "pki")
+    node = {"name": "pop-1", "hostname": "pop-1.ops.example.test", "public_ipv4": "192.0.2.10", "public_ipv6": None}
+    ca, certificate, key = pki.ensure_node_certificate(node)
+    first = certificate.read_bytes()
+    pki.ensure_node_certificate(node)
+    assert certificate.read_bytes() == first
+
+    subprocess.run(["openssl", "req", "-new", "-key", str(key), "-subj", "/CN=pop-1.ops.example.test", "-out", str(tmp_path / "pop.csr")], check=True, capture_output=True)
+    subprocess.run(["openssl", "x509", "-req", "-in", str(tmp_path / "pop.csr"), "-CA", str(ca), "-CAkey", str(pki.root / "edge-server-ca.key"),
+                    "-CAcreateserial", "-days", "20", "-out", str(certificate)], check=True, capture_output=True)
+    ending = certificate.read_bytes()
+    pki.ensure_node_certificate(node)
+    assert certificate.read_bytes() != ending
+    assert subprocess.run(["openssl", "x509", "-in", str(certificate), "-checkend", str(800 * 86400), "-noout"], capture_output=True).returncode == 0
+
+    certificate.write_text("damaged")
+    with pytest.raises(Exception):
+        pki.ensure_node_certificate(node)
+    assert certificate.read_text() == "damaged"
+
+
 def test_production_compose_uses_env_file_contract_and_control_has_mmdb_updater() -> None:
     root = Path(__file__).resolve().parents[2]
     compose_text = (root / "compose.prod.yml").read_text(encoding="utf-8")

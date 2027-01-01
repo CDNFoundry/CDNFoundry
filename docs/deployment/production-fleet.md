@@ -137,7 +137,7 @@ Code path: `scripts/cdnfoundry_fleet/certs.py` (`ensure` creates both CAs, `ensu
 Fleet creates two certificate authorities (CAs), each valid for 10 years:
 
 - The **edge identity CA** signs edge-agent identities. Only the control bundle receives its private key, because the control service issues the identities.
-- The **edge server CA** signs one certificate for every node. That certificate is valid for 825 days. Each node gets its own certificate, and the server CA certificate. The server CA private key stays in the vault.
+- The **edge server CA** signs one certificate for every node. That certificate is valid for 825 days, and Fleet issues a new one with the first `deploy`, `upgrade`, or `apply-config` in its last 30 days. Each node gets its own certificate, and the server CA certificate. The server CA private key stays in the vault.
 
 Fleet reissues a node certificate when the node's hostname, public addresses, or (on control) the `edge-control` name change. Fleet refuses to start if only one half of a CA pair exists, if a reused pair does not match, or if it expires in less than 24 hours. Restore the matching pair from backup. See [Certificates](certificates.md).
 
