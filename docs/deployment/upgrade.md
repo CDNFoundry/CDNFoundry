@@ -216,6 +216,9 @@ There is no 2.13 or 2.14: go from 2.12.0 to 2.15.0 directly.
 - **Fleet:** check out `v2.15.0` in the Fleet checkout first, then upgrade as usual. Each PoP now leaves DNS before it restarts, which adds
   about 6 minutes per PoP. See [PoPs leave DNS](../operations/fleet-engine.md#pops-leave-dns).
 - **Database:** three migrations add one setting and a few columns.
+- **PostgreSQL 18.7:** it starts on the same data, with no dump or restore. Releases before 18.7 could in rare cases leave a damaged
+  search index. If a search in a panel misses an entry that the list shows, rebuild the index, for example
+  `REINDEX INDEX CONCURRENTLY domains_name_search_trgm;`.
 - **ClickHouse:** one migration adds the key exchange to stored requests and an hourly table for the TLS dashboard. The dashboard fills
   from the upgrade on.
 - **Request metrics rise.** Since 2.11.0 Prometheus missed the requests of domains that keep every log row. Request rates in Grafana

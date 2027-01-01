@@ -61,9 +61,16 @@ single source of truth; `make version-check` enforces it.
   second for requests over a limit. Totals stay exact. See [Which requests are kept](docs/guides/logs.md#which-requests-are-kept).
 - **WAF scoring waits longer on a busy edge,** 5 seconds instead of 2 (`EDGE_WAF_SCORE_TIMEOUT_MS`). When scoring fails, the request is
   still checked with the rules the domain turned off left out.
+- **Newer third-party images, each pinned by digest.** PostgreSQL 18.7, ClickHouse 26.8.83 (long-term support), Prometheus 3.13.7
+  (long-term support), Valkey 9.1.5, nginx 1.31.11, etcd 3.6.18, Alertmanager 0.35.1, the Prometheus exporters and the Docker socket
+  proxy. No major version changed. See [From 2.12.0 to 2.15.0](docs/deployment/upgrade.md#from-2-12-0).
+- **The production Compose file is easier to read.** Long inline scripts are files of their own under `docker/` now.
 
 ### Fixed
 
+- **The daily security check missed fixes.** It read only the first 1,000 tags of an image and skipped tags that start with `v`, so it
+  reported findings as unfixable although a fixed image existed, and prepared no patch. See
+  [Security patches](docs/operations/security-patches.md).
 - **Turning on the private network** no longer fails now and then with "does not carry traffic" on hosts that are reached over IPv6 or serve
   several pairs.
 - **Links between edge hosts and to a regional hub** accept TLS 1.2 with forward secrecy when the network between them does not let TLS 1.3
