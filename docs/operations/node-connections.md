@@ -57,7 +57,7 @@ It is off until you accept a plan. A fleet with it off renders the same bundles 
 | --- | --- |
 | `entered` | Both nodes have an address you entered for this link (`--private-address`, or the replication addresses of a standby), or they reach each other over a WireGuard interface you made by hand |
 | `private` | Each node answered the other over a private address. Fleet starts a one-time listener on the intended host and accepts the path only when that host returns the token it was given. Two sites that use the same private range are therefore not taken for one network |
-| `tunnel` | Every other pair. WireGuard from the Linux kernel, over the public IPv4 addresses, or over IPv6 when IPv4 does not carry the tunnel |
+| `tunnel` | Every other pair, and every pair that carries data while [encryption](#encrypt-data-between-hosts) is on. WireGuard from the Linux kernel, over the public IPv4 addresses, or over IPv6 when IPv4 does not carry the tunnel |
 
 The hosts of a PoP that [share a cache](peer-cache.md) need no entered address. A pair whose entered peer addresses already share an address family is left as it is.
 
@@ -67,7 +67,37 @@ A database cluster, an object-store cluster, and the monitoring members advertis
 
 The [ClickHouse cluster and hub telemetry](clickhouse-cluster.md) get their paths the same way. Each ClickHouse server and Keeper member, each host that reads telemetry, and each host that sends it to a hub has its own path to the other side, so one cluster may use a private network for some pairs and the tunnel for others.
 
-The private path is not encrypted by CDNFoundry. Use this feature only on private networks you trust, the same rule as for an address you enter.
+## Encrypt data between hosts
+
+PostgreSQL, Valkey, ClickHouse, and the application servers speak plain TCP or HTTP. Inside one host that is fine. Between two hosts, anyone who can read the private network, for example through a wrongly configured switch or a shared provider network, can read sessions, queues, and customer data.
+
+**Example.** `control-1` and the application server `app-1` are on one LAN. Without encryption, a packet capture on that LAN shows each Valkey command as text. With encryption on, the same traffic goes through the WireGuard tunnel between the two hosts, and the capture shows nothing readable.
+
+```sh
+cdnfoundry-fleet network plan --encrypt on     # look first
+cdnfoundry-fleet network apply --encrypt on
+```
+
+**Expected result:** every pair that carries data says `tunnel`, and no line of the plan ends with `not encrypted`. Connections between the moved hosts restart once. `--encrypt off` returns them to the private path, and so does `network rollback` when it was the last change.
+
+| Carries data, so it uses the tunnel | Keeps its private path |
+| --- | --- |
+| A standby control node, application servers, database cluster members, ClickHouse servers and Keeper members | Metrics, logs, hub connections, the shared cache of a PoP, and the object store |
+
+- **New network:** encryption is on when you accept your first plan. Use `--encrypt off` if your network already encrypts, for example with IPsec.
+- **Network that was on before this option existed:** nothing changes until you choose. `topology review` names the pairs that are not encrypted ([`unencrypted-data-path`](review-your-topology.md#the-rules)).
+- **A WireGuard interface you made by hand** counts as encrypted and is kept.
+- **Nothing expires.** The tunnel uses keys, not certificates. Renew them with [`network rotate`](#keys).
+- **It costs a little time per command.** Between two test hosts on one machine, a Valkey `PING` took 0.2 ms on the private path and 0.8 to 0.9 ms through the tunnel. Measure it between your own hosts when an application server is far from the control node.
+
+A running standby and a running database cluster know each other by address, so they keep their path when you turn encryption on or off. The plan says so and how to move them:
+
+| Service | To move it into the tunnel |
+| --- | --- |
+| Standby control node | `control remove-standby`, `network apply`, then [add the standby again](set-up-control-plane-ha.md) without replication addresses. There is no standby in between |
+| Database cluster | `database disable`, `network apply`, then [turn failover on again](database-failover.md#turn-automatic-failover-on). There is no automatic failover in between |
+
+With encryption off, or for a path in the right column above, CDNFoundry does not encrypt a private path. Use only private networks you trust, the same rule as for an address you enter.
 
 ## Before you start
 
@@ -120,7 +150,7 @@ Once it is on, `deploy`, `bootstrap`, `apply-config`, `node add`, `database`, an
 | Edge hosts to their regional hubs | 8443 |
 | Edge hosts of one PoP that [share a cache](peer-cache.md), both ways | 18601 to 18608 |
 
-An address you entered for a link is kept. An object-store cluster that existed before stays on its public addresses, because its members know each other by them. A node with a specific `bind_ipv4` or a `monitor_ipv4` is scraped as before.
+An address you entered for a link is kept, unless [encryption](#encrypt-data-between-hosts) moves that link into the tunnel. An object-store cluster that existed before stays on its public addresses, because its members know each other by them. A node with a specific `bind_ipv4` or a `monitor_ipv4` is scraped as before.
 
 Monitoring members use one address each: a private network that all of them share, otherwise the tunnel.
 

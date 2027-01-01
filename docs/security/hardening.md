@@ -147,6 +147,11 @@ connect to it. Core trusts edge identity headers only when they carry the secret
 from `EDGE_PROXY_SECRET_FILE`. Only the nginx in edge-control adds that secret, so a
 request that reaches PHP another way cannot claim to be an edge.
 
+Traffic between two hosts is a different case. PostgreSQL, Valkey, ClickHouse, and the
+application servers do not encrypt it themselves. Turn on
+[encryption between hosts](../operations/node-connections.md#encrypt-data-between-hosts), which sends it through a
+WireGuard tunnel. A new private network starts with it on.
+
 ## Origin policy
 
 Prefer public HTTPS origins that require authentication. Allow a private CIDR range

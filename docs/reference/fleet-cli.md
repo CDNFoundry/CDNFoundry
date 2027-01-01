@@ -548,6 +548,7 @@ The private network between nodes: show the path of every pair (`plan`), accept 
 Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and anycast addresses (`nameservers`).
 
 | Option | Meaning |
+| `--encrypt` `ENCRYPT` | plan and apply: send database, cache, queue, and application traffic between hosts through the WireGuard tunnel, also where a private path exists (on for a network that is set up for the first time; otherwise unchanged) (one of `on`, `off`) |
 | --- | --- |
 | `--node` `NODE` | the node to change; add it to the plan with add-node first |
 | `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `change-role`) |

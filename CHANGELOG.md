@@ -17,6 +17,13 @@ single source of truth; `make version-check` enforces it.
 - **Filters for the operations list.** `GET /api/admin/operations` takes `status` and `type`.
 - **See what TLS negotiates.** The TLS posture dashboard shows which TLS version and key exchange visitors use, per domain and per edge,
   and how connections to origins end. A request's details show its key exchange. See [TLS posture](docs/reference/grafana/tls-posture.md).
+- **Encrypt data between hosts.** `network apply --encrypt on` sends database, cache, queue, and application traffic between hosts through the
+  WireGuard tunnel, also where a private path exists. A private network that is set up for the first time starts with it on; a running
+  one keeps its paths until you choose. The topology review names pairs that are not encrypted. See
+  [Encrypt data between hosts](docs/operations/node-connections.md#encrypt-data-between-hosts).
+- **Replace the edge identity authority.** `identity-authority` in Fleet replaces the authority that signs edge, hub, and DNS node identities
+  in three steps, without enrolling a host again. It waits for every host, names the ones that are behind, and can go back until the last
+  step. See [Replace the identity authority](docs/operations/identity-authority.md).
 
 ### Changed
 
