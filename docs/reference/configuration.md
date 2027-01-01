@@ -141,7 +141,7 @@ object storage; other Restic backends need their own credential/mount wiring.
 | `EDGE_STORE_SIZE` | edge host Compose | Size ceiling of the memory-backed store volume; default `2g`, rendered by Fleet and changed per node with `--extra-env`, not reserved up front |
 | `EDGE_STORE_ROOT` | cell | Directory where the cell finds the runtime store; default `/var/lib/cdnfoundry/store` |
 | `EDGE_STORE_CACHE_ENTRIES` | cell | Decoded host records one worker keeps in memory when the store is on; default 4096 |
-| `EDGE_IDENTITY_CA_CERTIFICATE` | edge, hub | Path of the public edge identity authority certificate the agent and hub verify peers with. Fleet copies the public certificate only |
+| `EDGE_IDENTITY_CA_CERTIFICATE` | edge, hub | Path of the public edge identity authority certificate the agent and hub verify peers with, until the control plane has sent its [signed list](../operations/identity-authority.md#what-agents-accept). Fleet copies the public certificate only |
 | `EDGE_HUB_PORT` | hub | Published TCP port of the hub; default 8443 |
 | `EDGE_HUB_CACHE_MAX_BYTES` | hub | Upper bound of the hub cache on disk; default 8589934592 (8 GiB), minimum 1048576 |
 | `EDGE_HUB_CACHE_DIR` | hub | Directory of the hub cache and index; Compose sets `/var/lib/cdnfoundry/hub` |
@@ -356,9 +356,12 @@ the supported host collector.
 | `EDGE_CONTROL_SERVER_CERTIFICATE` | control | Edge-control server certificate path |
 | `EDGE_CONTROL_SERVER_PRIVATE_KEY` | control | Edge-control private key path |
 | `EDGE_CONTROL_CA_CERTIFICATE` | edge agent | Server trust anchor |
-| `EDGE_IDENTITY_CA_CERTIFICATE` | control/edge-control | Client identity CA certificate |
+| `EDGE_IDENTITY_CA_CERTIFICATE` | control/edge-control | Client identity CA certificate. Holds two certificates while the authority is being replaced |
 | `EDGE_IDENTITY_CA_PRIVATE_KEY` | core | Restricted worker-readable CA key |
 | `EDGE_IDENTITY_CA_PRIVATE_KEY_PASSPHRASE` | optional core | CA-key passphrase |
+| `EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY` | optional core | Key of the next identity authority, only while [it is being replaced](../operations/identity-authority.md). Fleet sets it |
+| `EDGE_IDENTITY_NEXT_CA_PRIVATE_KEY_PASSPHRASE` | optional core | Passphrase of that key |
+| `EDGE_IDENTITY_ISSUER` | optional core | `current` (default) or `next`: the authority that signs new identities during a replacement. Ignored at any other time |
 | `EDGE_STATUS_TOKEN` | edge host | Separate agent-to-cell control token |
 | `EDGE_ID` | first enrollment | Administrator-created edge UUID |
 | `EDGE_BOOTSTRAP_TOKEN` | first enrollment | One-time secret; spent after successful identity issuance |

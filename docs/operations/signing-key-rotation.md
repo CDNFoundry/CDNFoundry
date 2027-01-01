@@ -50,3 +50,5 @@ Release tags are signed with the SSH keys listed in `security/allowed_signers` (
 only from a release whose tag verifies against the pinned one. When the project rotates or removes a release key, the
 release notes say so. Install that release so Fleet pins the new file: a Fleet machine that has not installed it still
 trusts the old key.
+The authority behind edge identities is a different key. See [Replace the identity authority](identity-authority.md).
+

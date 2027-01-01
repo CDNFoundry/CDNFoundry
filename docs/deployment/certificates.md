@@ -8,7 +8,8 @@ description: Create, distribute, check, and rotate the private certificates that
 ::: danger CA private keys define fleet identity
 Never copy `edge-server-ca.key` or `edge-identity-ca.key` to an edge host.
 If you lose or replace the identity CA without a plan, agents stop trusting the
-control plane. PostgreSQL cannot repair that.
+control plane. PostgreSQL cannot repair that. To replace it while every host stays
+enrolled, follow [Replace the identity authority](../operations/identity-authority.md).
 :::
 
 This page covers the private certificates between CDNFoundry's own services:

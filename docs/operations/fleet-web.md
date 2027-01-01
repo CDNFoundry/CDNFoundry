@@ -638,6 +638,11 @@ list. Under **Commands**, **Store a secret you have** and **Rotate any supported
 `rotate-secret`. They change the vault only and refuse what the command line refuses; follow the guided
 procedure for the secret you change, then deploy.
 
+The **identity authority** commands replace the authority behind edge, hub, and DNS node identities, one step at a time:
+**Trust a next identity authority**, **Issue from the next identity authority**, and **Remove the old identity authority**.
+**Show the edge identity authority** says which hosts have not followed. Deploy the changes after each step. See
+[Replace the identity authority](identity-authority.md).
+
 ## Inventory
 
 **Inventory** shows what each host is made of: processor and cores, memory, system disk,

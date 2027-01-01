@@ -268,6 +268,7 @@ const operate = [
       { text: 'Simple Anycast', link: '/operations/simple-anycast' },
       { text: 'Runtime generations', link: '/operations/runtime-generations' },
       { text: 'Signing-key rotation', link: '/operations/signing-key-rotation' },
+      { text: 'Replace the identity authority', link: '/operations/identity-authority' },
       { text: 'The object store', link: '/operations/object-store' },
       { text: 'Run a regional hub', link: '/operations/regional-hubs' },
       { text: 'Add, remove, or re-role a node', link: '/operations/node-changes' },

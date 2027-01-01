@@ -78,7 +78,7 @@ remote access, put an authenticated HTTPS proxy or a trusted tunnel in front of 
 | --- | --- | --- |
 | `APP_KEY` | control recovery system | Needed to decrypt stored application secrets |
 | Artifact signing key | control | Must stay compatible with agent verification |
-| Edge identity CA key | control only | Replacing it needs an agent re-enrollment plan |
+| Edge identity CA key | control only | [Replaced in steps](../operations/identity-authority.md) while every host stays enrolled |
 | Edge server CA key | protected PKI | Reissue the control, runtime, and DNS API server identities |
 | Agent private key | one edge identity volume | Rotate only that edge identity |
 | Edge status token | one edge host | Update the agent and cells together |

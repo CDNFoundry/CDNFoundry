@@ -451,6 +451,14 @@ The optional host network mode of an edge host: the cells listen on the pool add
 
 No options beyond the shared ones.
 
+## identity-authority
+
+Replace the authority behind edge identities without enrolling a host again: trust a next one (`start`), issue from it (`issue`), remove the old one (`finish`), undo the last step (`back`), or show who has followed (`status`). `apply-config` deploys each step.
+
+| Option | Meaning |
+| --- | --- |
+| `--leave-behind` | Take the step although some hosts have not followed; those have to be enrolled again |
+
 ## init
 
 Create the fleet state and nothing else.
@@ -540,6 +548,7 @@ The private network between nodes: show the path of every pair (`plan`), accept 
 | `--range4` `RANGE4` | IPv4 range of the tunnel addresses (default 10.213.0.0/16); fixed once nodes have addresses |
 | `--range6` `RANGE6` | IPv6 range of the tunnel addresses (default fd4e:c3f1:9a20::/64) |
 | `--port` `PORT` | First UDP port of the tunnel (default 51830) |
+| `--encrypt` `ENCRYPT` | plan and apply: send database, cache, queue, and application traffic between hosts through the WireGuard tunnel, also where a private path exists (on for a network that is set up for the first time; otherwise unchanged) (one of `on`, `off`) |
 | `--node` `NODE` | rotate: only these nodes (default every node with a tunnel) |
 | `--json` | Print the result as JSON |
 
@@ -548,7 +557,6 @@ The private network between nodes: show the path of every pair (`plan`), accept 
 Add, remove or re-role a node without interrupting traffic: show the plan (`plan`), run it (`add`, `remove`, `change-role`), undo an unfinished change (`rollback`), show a node (`status`), or record moved nameservers and anycast addresses (`nameservers`).
 
 | Option | Meaning |
-| `--encrypt` `ENCRYPT` | plan and apply: send database, cache, queue, and application traffic between hosts through the WireGuard tunnel, also where a private path exists (on for a network that is set up for the first time; otherwise unchanged) (one of `on`, `off`) |
 | --- | --- |
 | `--node` `NODE` | the node to change; add it to the plan with add-node first |
 | `--change` `CHANGE` | plan: which change to show (one of `add`, `remove`, `change-role`) |

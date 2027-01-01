@@ -28,6 +28,7 @@ enabled edge.
 | `POST` | `/heartbeat` | Report sequence, listener readiness, bounded gateway and cell capacity, origin health, and security |
 | `GET` | `/gateway/config` | Fetch the listener addresses to bind and the cells behind each one |
 | `GET` | `/control-addresses?checksum=` | Fetch the signed list of control-plane addresses. Returns only `unchanged` while the checksum matches |
+| `GET` | `/identity-authorities?checksum=` | Fetch the signed list of identity authorities and the one that signs new identities. Returns only `unchanged` while the checksum matches, which also records that this host holds the list |
 | `GET` | `/change-log/segments?after=&wait=` | Fetch up to 50 signed segments after the sequence `after`, oldest first. With `wait` (seconds, at most 20) and nothing new, the request waits, then answers `304` with the head digest as `ETag`. A pop and a hub may call it |
 | `GET` | `/change-log/segments/{first}` | Fetch one signed segment (`digest`, `signature`, `document`). Immutable: `ETag` and `If-None-Match` answer `304` |
 | `GET` | `/change-log/snapshot` | Fetch the newest signed [full snapshot](../../architecture/change-log.md#full-snapshots) (`digest`, `signature`, `document`). `404` while the platform has published none. A pop and a hub may call it |
@@ -107,7 +108,7 @@ a `key_rotation` object with the next public key and an endorsement signed by
 the current key. The agent accepts the next key only after it verifies that
 endorsement. See [Signing-key rotation](../../operations/signing-key-rotation.md).
 
-The change log routes answer from the object store when it is on and from PostgreSQL when it is off, with the same bytes. They answer `503 change_log_unavailable` when the store cannot be read, never `500`. A hub may call only these routes, `GET /purge-log`, `/register`, `/identity/renew`, `/control-addresses`, and `/hub/heartbeat`; every other route answers `403` for a hub. Delivery requests are limited to 12,000 a minute per client certificate.
+The change log routes answer from the object store when it is on and from PostgreSQL when it is off, with the same bytes. They answer `503 change_log_unavailable` when the store cannot be read, never `500`. A hub may call only these routes, `GET /purge-log`, `/register`, `/identity/renew`, `/control-addresses`, `/identity-authorities`, and `/hub/heartbeat`; every other route answers `403` for a hub. Delivery requests are limited to 12,000 a minute per client certificate.
 
 An agent with [route health](../../operations/simple-anycast.md#route-health) on sends `route_health` in every heartbeat: `state` (`serve` or `withdraw`), `reasons`, `since`, and `store_lag_seconds`. The control plane stores it for metrics and never changes routing from it. A heartbeat without it removes the stored report. The heartbeat answer carries `route_withdraw`, which is `true` for a drained or disabled edge; the agent keeps the last value it received.
 
@@ -118,7 +119,11 @@ An agent with `EDGE_PURGE_MARKERS` on sends `purge_log_applied_sequence` in ever
 The batch signature is Ed25519 over `purge-log|<after>|<first>|<last>|<count>|<floor>|<digest>`, where `digest` is the SHA-256 of `entries_json`.
 
 The control-address list uses the same delivery signature with the
-`control-addresses` scope.
+`control-addresses` scope. The list of identity authorities uses it with the
+`identity-authorities` scope. Its payload is `{"authorities": ["<PEM>", …], "issuer": "<SHA-256 fingerprint>"}`
+with one certificate, or two while
+[the authority is being replaced](../../operations/identity-authority.md). An agent
+whose identity does not come from the issuer renews it.
 
 The platform origin destination policy is not part of any domain artifact. The
 agent fetches it from `/origin-policy` on every synchronization, verifies its
