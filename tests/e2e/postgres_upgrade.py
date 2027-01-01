@@ -54,7 +54,7 @@ def main() -> None:
             run('docker', 'rm', name)
             start(image)
             assert query("SELECT payload->>'kept' FROM retained WHERE id=1").stdout.strip() == 'true'
-            assert query('SHOW server_version').stdout.startswith(args.image.split(':')[1].split('-')[0])
+            assert query('SHOW server_version').stdout.startswith(image.split(':')[1].split('-')[0])
             assert query('SELECT 1', password='incorrect', check=False).returncode != 0
             query("BEGIN; INSERT INTO retained VALUES (2, '{}'); ROLLBACK;")
             assert query('SELECT count(*) FROM retained').stdout.strip() == '1'
