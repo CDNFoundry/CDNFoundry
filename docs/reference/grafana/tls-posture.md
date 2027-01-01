@@ -37,7 +37,7 @@ TLS health: handshake failures by reason and protocol, the protocol, cipher and 
 
 <Screenshot name="grafana-tls-posture" alt="The TLS posture dashboard in Grafana, top of the page, with its filters and time range." caption="The top of TLS posture: the filters, the time range at the right, and the first panels. Seeded development data." :width="1280" :height="800" />
 
-**Alerts that open this dashboard:** `AcmeIssuanceFailing`, `CDNFoundryCertificateExpiry`, `TlsHandshakeFailureSpike`. See the [alert reference](../alerts.md).
+**Alerts that open this dashboard:** `AcmeIssuanceFailing`, `CDNFoundryCertificateExpiry`, `InternalCertificateExpiring`, `TlsHandshakeFailureSpike`, `TlsVersionShareChanged`. See the [alert reference](../alerts.md).
 
 ## Variables
 
