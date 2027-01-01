@@ -107,6 +107,33 @@ fi
 
 # Host network mode (host-network.sh) points this at its rewritten copy.
 config=${EDGE_NGINX_CONFIG:-/usr/local/openresty/nginx/conf/nginx.conf}
+host_network=${EDGE_NGINX_CONFIG:+true}
+
+# The key exchange of each direction (docs/operations/key-exchange.md): `auto` offers the hybrid one beside the classic
+# ones, `classic` only the classic ones. The runtime reads the value for origins itself.
+for direction in "${EDGE_TLS_VISITORS:-auto}" "${EDGE_TLS_ORIGINS:-auto}" "${EDGE_TLS_INTERNAL:-auto}"; do
+    case "$direction" in
+        auto|classic) ;;
+        *) echo 'EDGE_TLS_VISITORS, EDGE_TLS_ORIGINS and EDGE_TLS_INTERNAL must be auto or classic' >&2; exit 1 ;;
+    esac
+done
+classic_groups=X25519:prime256v1:X448:secp384r1:secp521r1:ffdhe2048:ffdhe3072
+if [ "${EDGE_TLS_VISITORS:-auto}" = classic ]; then
+    # A copy of the configuration without the hybrid group. Everything it includes stays where it is.
+    classic=/var/lib/nginx/tmp/classic
+    mkdir -p "$classic/conf.d"
+    servers=$(sed -n 's#^[[:space:]]*include \(.*/conf\.d\)/\*\.conf;.*#\1#p' "$config")
+    for file in "$servers"/*.conf; do
+        sed 's#?\*X25519MLKEM768/##' "$file" > "$classic/conf.d/$(basename "$file")"
+    done
+    sed "s#include $servers/#include $classic/conf.d/#" "$config" > "$classic/nginx.conf"
+    if grep -q MLKEM "$classic"/conf.d/* || ! grep -q "include $classic/conf.d/" "$classic/nginx.conf" || ! grep -q ssl_ecdh_curve "$classic/conf.d/default.conf"; then
+        echo 'the configuration for the classic key exchange could not be written' >&2
+        exit 1
+    fi
+    config=$classic/nginx.conf
+    export EDGE_NGINX_CONFIG="$config"
+fi
 
 # One cache per PoP (docs/operations/peer-cache.md) and the regional cache tier (docs/operations/cache-tier.md). Off
 # unless asked for; anything wrong with one of them leaves the cell serving without it.
@@ -124,6 +151,19 @@ listen_lines() {
     done
 }
 
+# The files of the links between edge hosts, on standard output: with EDGE_TLS_INTERNAL=classic, the listener and the hop
+# offer only the classic key exchange.
+internal_groups() {
+    if [ "${EDGE_TLS_INTERNAL:-auto}" = classic ]; then
+        awk -v groups="$classic_groups" '{ print }
+            /^    include \/etc\/nginx\/peer\/peer-server.conf;/ { print "    ssl_ecdh_curve " groups ";" }
+            /^lua_ssl_verify_depth / { print "lua_ssl_conf_command Groups " groups ";" }
+            /^    proxy_ssl_protocols / { print "    proxy_ssl_conf_command Groups " groups ";" }'
+    else
+        cat
+    fi
+}
+
 hop_material() { [ -r "$1/ca.crt" ] && [ -r "$1/node.crt" ] && [ -r "$1/node.key" ]; }
 
 peer_cache=false
@@ -131,14 +171,15 @@ case "${EDGE_PEER_CACHE:-false}" in
     false) ;;
     true)
         peer_dir=${EDGE_PEER_DIR:-/run/peer-cache}
-        if [ -n "${EDGE_NGINX_CONFIG:-}" ] && [ -z "${EDGE_PEER_LISTEN:-}" ]; then
+        if [ "$host_network" = true ] && [ -z "${EDGE_PEER_LISTEN:-}" ]; then
             # On the host network the default port would be shared by every cell, and so by every pool.
             echo 'host network mode needs EDGE_PEER_LISTEN; serving without the peer cache' >&2
         elif [ "$peer_dir" = /run/peer-cache ] && hop_material "$peer_dir"; then
             listen=$(listen_lines EDGE_PEER_LISTEN "${EDGE_PEER_LISTEN:-8445,[::]:8445}")
             LISTEN="$listen" awk '$0 == "    #LISTEN" { print ENVIRON["LISTEN"]; next } { print }' \
-                /etc/nginx/peer/peer-http.conf > "$hop_files/peer-http.conf"
-            cp /etc/nginx/peer/peer-hop.conf /etc/nginx/peer/peer-headers.conf "$hop_files/"
+                /etc/nginx/peer/peer-http.conf | internal_groups > "$hop_files/peer-http.conf"
+            internal_groups < /etc/nginx/peer/peer-hop.conf > "$hop_files/peer-hop.conf"
+            cp /etc/nginx/peer/peer-headers.conf "$hop_files/"
             peer_cache=true
         else
             echo 'peer cache files are missing from /run/peer-cache; serving without the peer cache' >&2
@@ -157,8 +198,9 @@ case "${EDGE_CACHE_TIER:-false}" in
             listen=$(listen_lines EDGE_TIER_LISTEN "${EDGE_TIER_LISTEN:-}")
             LISTEN="$listen" awk '$0 == "#SERVER" { if (ENVIRON["LISTEN"] == "") exit; next }
                 $0 == "    #LISTEN" { print ENVIRON["LISTEN"]; next } { print }' \
-                /etc/nginx/peer/tier-http.conf > "$hop_files/tier-http.conf"
-            cp /etc/nginx/peer/tier-hop.conf /etc/nginx/peer/peer-headers.conf "$hop_files/"
+                /etc/nginx/peer/tier-http.conf | internal_groups > "$hop_files/tier-http.conf"
+            internal_groups < /etc/nginx/peer/tier-hop.conf > "$hop_files/tier-hop.conf"
+            cp /etc/nginx/peer/peer-headers.conf "$hop_files/"
             cache_tier=true
         else
             echo 'cache tier files are missing from /run/cache-tier; serving without the cache tier' >&2

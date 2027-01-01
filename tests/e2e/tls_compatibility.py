@@ -9,9 +9,12 @@ Origins: every current version, TLS 1.2 only, TLS 1.3 only, TLS 1.2 without forw
 asks the cell to try again), and a device that drops or resets a hello larger than one packet.
 
 The expected result of every case is written in this file, so a change that cuts somebody off fails here. The two origins that cannot
-take a large hello fail today, and the list says so.
+take a large hello answer with the classic key exchange.
 
-    python3 tests/e2e/tls_compatibility.py [--edge-image IMAGE] [--gateway-image IMAGE] [--record FILE]
+--classic visitors, --classic origins, or both, runs the same cases with that direction set to classic (docs/operations/key-exchange.md):
+everybody still connects, and nothing in that direction uses the hybrid key exchange.
+
+    python3 tests/e2e/tls_compatibility.py [--edge-image IMAGE] [--gateway-image IMAGE] [--classic DIRECTION] [--record FILE]
 """
 from __future__ import annotations
 
@@ -55,8 +58,8 @@ ORIGINS = {
     "tls13-only": (9443, "ssl_protocols TLSv1.3;", "200 TLSv1.3 X25519MLKEM768"),
     "no-hybrid": (2053, "ssl_ecdh_curve X25519:prime256v1;", "200 TLSv1.3 X25519"),
     "p384-only": (2083, "ssl_ecdh_curve secp384r1;", "200 TLSv1.3 secp384r1"),
-    "drops-large-hello": (2096, None, "504"),
-    "resets-large-hello": (8444, None, "502"),
+    "drops-large-hello": (2096, None, "200 TLSv1.3 X25519"),
+    "resets-large-hello": (8444, None, "200 TLSv1.3 X25519"),
 }
 GROUP_NAMES = {"prime256v1": "P-256", "secp256r1": "P-256", "secp384r1": "P-384", "x25519": "X25519"}
 
@@ -185,6 +188,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--edge-image", default="cdnfoundry/edge-runtime:test")
     parser.add_argument("--gateway-image", default="cdnfoundry/edge-gateway:qualification")
+    parser.add_argument("--classic", action="append", default=[], choices=("visitors", "origins"), help="set this direction to classic")
     parser.add_argument("--record", type=pathlib.Path, help="write every result as JSON")
     options = parser.parse_args()
     suffix = uuid.uuid4().hex[:8]
@@ -198,6 +202,10 @@ def main() -> None:
         return found["IPAddress"], found["GlobalIPv6Address"]
 
     def expect(case: str, actual: str, expected: str) -> None:
+        if "visitors" in options.classic and case.startswith("client tls13-hybrid "):
+            expected = "refused, 000"  # This client offers nothing else.
+        elif {"client": "visitors", "origin": "origins"}.get(case.split(" ")[0]) in options.classic:
+            expected = expected.replace("X25519MLKEM768", "X25519")
         results[case] = actual
         if actual != expected:
             failures.append(f"{case}: expected '{expected}', got '{actual}'")
@@ -263,7 +271,8 @@ def main() -> None:
                 config = managed_waf.host("off", False, 0, origin[1] if label.endswith("-v6") else origin[0])
                 name = label.rsplit("-v", 1)[0] if label not in ("rsa", "ecdsa") else "current"
                 config.update({"domain": host, "domain_id": 100 + index, "tls": {"mode": "custom", "certificate_id": hosts[host]}})
-                config["origin"].update({"port": ORIGINS[name][0], "scheme": "https", "sni": host, "private_allowlist": ["172.16.0.0/12", "fc00::/7"]})
+                config["origin"].update({"port": ORIGINS[name][0], "scheme": "https", "sni": host, "retry_count": 1, "private_allowlist": ["172.16.0.0/12", "fc00::/7"]})
+                config["security"]["limits"]["origin_retry_limit"] = 1
                 served[host] = config
             (tmp / "runtime.json").write_text(json.dumps({
                 "schema_version": 1, "sequence": 1, "generation_id": "e2e-compat", "hosts": served,
@@ -273,6 +282,7 @@ def main() -> None:
             (tmp / "runtime.json").chmod(0o644)
             run("docker", "run", "-d", "--name", names["cell"], "--network", network, "--add-host", "vector:127.0.0.1",
                 "-e", "EDGE_RUNTIME_FILE=/var/lib/cdnfoundry/runtime/active.json", "-e", "EDGE_STATUS_TOKEN=compatibility", "-e", "EDGE_CELL_NAME=cell-compat",
+                *(part for direction in options.classic for part in ("-e", f"EDGE_TLS_{direction.upper()}=classic")),
                 "-v", f"{tmp / 'runtime.json'}:/var/lib/cdnfoundry/runtime/active.json:ro",
                 "-v", f"{tmp / 'rsa.crt'}:/run/edge/tls.crt:ro", "-v", f"{tmp / 'rsa.key'}:/run/edge/tls.key:ro",
                 "--tmpfs", "/var/cache/nginx:rw,noexec,nosuid,size=64m,mode=0777", options.edge_image)
@@ -319,7 +329,7 @@ def main() -> None:
                 for case, expected, future in work:
                     expect(case, future.result(), expected)
             hellos = [int(line.split()[1]) for line in run("docker", "logs", names["device"]).stdout.splitlines() if line.startswith("hello")]
-            assert hellos and min(hellos) > ONE_PACKET, f"the cell sent a hello that fits in one packet: {hellos}"
+            assert hellos and ("origins" in options.classic) == (max(hellos) <= ONE_PACKET), f"the cell did not offer what it should: {hellos}"
             width = max(map(len, results))
             for case, result in results.items():
                 print(f"{case:<{width}}  {result}")

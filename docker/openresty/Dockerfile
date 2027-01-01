@@ -106,7 +106,7 @@ RUN sed -i 's/^SecRuleEngine .*/SecRuleEngine On/' /etc/cdnfoundry/modsecurity.c
 COPY docker/nginx/edge-runtime.conf /etc/nginx/conf.d/default.conf
 COPY docker/nginx/proxy-cache.conf /etc/nginx/proxy-cache.conf
 COPY docker/nginx/cache-upstream.conf /etc/nginx/cache-upstream.conf
-COPY docker/nginx/origin-proxy.conf /etc/nginx/origin-proxy.conf
+COPY docker/nginx/origin-proxy.conf docker/nginx/origin-classic.conf docker/nginx/origin-check.conf /etc/nginx/
 COPY docker/openresty/runtime.lua /etc/cdnfoundry/runtime.lua
 COPY docker/openresty/runtime_store.lua /etc/cdnfoundry/runtime_store.lua
 COPY docker/openresty/geoip.lua /etc/cdnfoundry/geoip.lua
@@ -125,6 +125,7 @@ COPY docker/openresty/virtual_patches.lua /etc/cdnfoundry/virtual_patches.lua
 COPY core/resources/contracts/virtual-patches.json /etc/cdnfoundry/virtual-patches.json
 COPY docker/openresty/request_counts.lua /etc/cdnfoundry/request_counts.lua
 COPY docker/openresty/origin_tls.lua /etc/cdnfoundry/origin_tls.lua
+COPY docker/openresty/origin_key_exchange.lua /etc/cdnfoundry/origin_key_exchange.lua
 COPY docker/openresty/tls_cache.lua /etc/cdnfoundry/tls_cache.lua
 COPY docker/openresty/origin_resolver.lua /etc/cdnfoundry/origin_resolver.lua
 COPY docker/openresty/load_balancing.lua /etc/cdnfoundry/load_balancing.lua

@@ -4321,8 +4321,7 @@ function M.origin_access()
     -- nginx switches protocols only while the request still carries its Upgrade header. The outgoing value is set from
     -- $origin_upgrade, so keeping the incoming one for an admitted WebSocket never reaches the origin as received.
     if not websocket_upgrade then ngx.req.clear_header("Upgrade") end
-    if origin.scheme == "https" and origin.verify_tls == true then return ngx.exec("@proxy_verified") end
-    if origin.scheme == "https" then return ngx.exec("@proxy_unverified_https") end
+    if origin.scheme == "https" then return ngx.exec(require("origin_key_exchange").location(origin)) end
     return ngx.exec("@proxy_http")
 end
 
@@ -4534,6 +4533,9 @@ cache_control_directives = function(raw)
     return directives
 end
 
+-- NGX_BUSY: nginx ends the attempts of this location and goes to its error page.
+M.NO_MORE_ATTEMPTS = -3
+
 function M.balance()
     -- The peer is numeric, so a rebinding DNS answer cannot change the TCP
     -- destination after this check. Recheck on every retry as well.
@@ -4544,6 +4546,7 @@ function M.balance()
     -- A runtime update can remove a pool between the two phases; the hostname's own origin then supplies the same platform policy.
     if ngx.var.cdn_origin_role == "pool" then origin = M.LOAD_BALANCING.origin(config, ngx.var.cdn_pool_origin) or origin end
     local peer = (ngx.var.origin_address or ""):gsub("^%[", ""):gsub("%]$", "")
+    if ngx.ctx.origin_retry_budget_set and require("origin_key_exchange").stop_attempts() then return ngx.exit(M.NO_MORE_ATTEMPTS) end
     if not origin or not allowed_origin_ports[tonumber(ngx.var.origin_port)]
         or blocked(peer, origin.private_allowlist, origin.blocked_networks, origin.blocked_addresses) then
         error("blocked_destination")
@@ -4762,6 +4765,11 @@ function M.origin_done()
 end
 
 function M.origin_failure()
+    local classic = require("origin_key_exchange").fall_back()
+    if classic then
+        request_counts.handshake("none", "none", "failed")
+        return ngx.exec(classic)
+    end
     if ngx.var.cdn_security_reason ~= "" then
         if diagnostic_headers_enabled() then ngx.header["X-CDNF-Security-Reason"] = ngx.var.cdn_security_reason end
         -- A refusal of the edge's own (a closed circuit, no origin capacity) answers with the neutral page, never nginx's built-in one.
