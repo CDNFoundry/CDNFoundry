@@ -162,6 +162,28 @@ final class OriginData
     /** @return list<string> */
     public static function resolveAndValidate(string $host): array
     {
+        return self::resolveAllowed($host, false);
+    }
+
+    /**
+     * The same addresses for a measurement, which may also reach the platform's own public service addresses: a domain on this CDN
+     * resolves to them, and every visitor connects to them. An origin may not, because that would be a proxy loop.
+     *
+     * @return list<string>
+     */
+    public static function resolveForMeasurement(string $host): array
+    {
+        return self::resolveAllowed($host, true);
+    }
+
+    public static function isServiceAddress(string $address): bool
+    {
+        return EdgePoolEndpoint::query()->where('ipv4', $address)->orWhere('ipv6', $address)->exists();
+    }
+
+    /** @return list<string> */
+    private static function resolveAllowed(string $host, bool $serviceAddresses): array
+    {
         $prepared = self::$resolutions[strtolower(trim($host, '[]'))] ?? null;
         if ($prepared instanceof ValidationException) {
             throw $prepared;
@@ -174,7 +196,7 @@ final class OriginData
             throw ValidationException::withMessages(['host' => 'The origin hostname did not resolve.']);
         }
         foreach ($addresses as $address) {
-            if (self::blockedAddress($address)) {
+            if (! ($serviceAddresses && self::isServiceAddress($address) && ! NetworkAddress::isUnsafe($address)) && self::blockedAddress($address)) {
                 throw ValidationException::withMessages(['host' => 'The origin resolves to an address blocked by the destination-safety policy.']);
             }
         }
@@ -207,7 +229,7 @@ final class OriginData
         if (! filter_var($address, FILTER_VALIDATE_IP)) {
             return true;
         }
-        if (EdgePoolEndpoint::query()->where('ipv4', $address)->orWhere('ipv6', $address)->exists()
+        if (self::isServiceAddress($address)
             || in_array($address, self::platformNodeAddresses(), true)
             || collect(app(PlatformSettings::class)->get('origin_safety', 'blocked_origin_addresses'))
                 ->contains(fn (string $denied): bool => NetworkAddress::inCidr($address, $denied))) {

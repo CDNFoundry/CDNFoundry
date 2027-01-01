@@ -22,6 +22,9 @@ final class Measurements
 {
     public const OPERATION = 'internet.measure';
 
+    /** The only ports a measurement may use on the platform's own service addresses. */
+    private const VISITOR_PORTS = [80, 443];
+
     /** An edge has to take and finish a measurement within this time. */
     private const VALID_SECONDS = 150;
 
@@ -95,8 +98,9 @@ final class Measurements
      */
     public static function dispatch(string $kind, string $value, array $checks, int $port, string $scheme, ?NetworkTarget $target, ?Operation $operation): int
     {
-        // The same rule as for an origin: internal, platform and edge addresses are refused after resolution, each time.
-        $addresses = OriginData::resolveAndValidate($value);
+        // The same rule as for an origin: internal and platform addresses are refused after resolution, each time. The public service
+        // addresses are the exception, on the ports visitors use, so a domain on this CDN can be measured.
+        $addresses = in_array($port, self::VISITOR_PORTS, true) ? OriginData::resolveForMeasurement($value) : OriginData::resolveAndValidate($value);
         if ($kind === 'host') {
             foreach ($addresses as $address) {
                 TargetData::requireAllowed('address', $address, 'host', registered: $target !== null);

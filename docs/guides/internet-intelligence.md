@@ -178,7 +178,10 @@ Loopback, link-local, metadata, multicast, reserved and private addresses, inter
 platform's own names and addresses are refused. A name is resolved again before every round, and each of its addresses
 is checked again.
 
-There is one exception. A **watched** address may be private when it is inside **Platform settings → Origin
+There are two exceptions. A domain that is proxied by this CDN resolves to your own service addresses. It can be
+measured on ports 80 and 443, the ports visitors use, and is refused on any other port.
+
+A **watched** address may be private when it is inside **Platform settings → Origin
 destination safety → Allowed private origin networks**. It is then measured and never named to a public source.
 
 ## Through the API
